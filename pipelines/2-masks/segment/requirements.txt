@@ -6,4 +6,4 @@ pillow>=10.0
 scipy>=1.13
 torch>=2.4
 transformers>=4.45
-pytest>=8.0
+pytest>=9.2.0
