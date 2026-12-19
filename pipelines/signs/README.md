@@ -2,13 +2,13 @@
 
 ERP frames + COLMAP poses → a GeoJSON point layer of German traffic signs (EPSG:4326), one point per sign
 with its `DE:` code. The layer stays separate from the ground image (D-135). The first run, on the
-Lörrach pilot Brombach, is R-251; the class rule is D-136.
+Lörrach pilot Brombach, is R-251; the class rule is D-136, merging and groups D-137.
 
 | Script | In → out |
 |---|---|
 | [`detect_classify.py`](detect_classify.py) | frames → `RUN/det/<frame>.json` (one per frame, resumable) and `RUN/crops/<frame>/<i>.jpg` |
 | [`locate_signs.py`](locate_signs.py) | detections + COLMAP models + GPS (+ per-model shifts) → `signs.geojson` |
-| [`overview_map.py`](overview_map.py) | layer + mosaic → `overview.svg`: each sign as its pictogram next to the street, code and id below, line to the point |
+| [`overview_map.py`](overview_map.py) | layer + mosaic → `overview.svg`: each sign as its pictogram next to the street, code and id below, line to the point, a hull around each group |
 | [`contact_sheet.py`](contact_sheet.py) | layer → random sample of crops as one image + CSV for a hand check; agreement of the two classifiers |
 | [`disagree_sheet.py`](disagree_sheet.py) | detections → every crop where the two classifiers name different signs, for a hand check |
 
@@ -32,17 +32,27 @@ Lörrach pilot Brombach, is R-251; the class rule is D-136.
    ≤ 0.6 m, 1.5 to 30 m from both cameras, at least 4° apart, −1.5 to +3.5 m relative to the camera.
    Intersections within 1 m form one sign; a lone ray that passes within 2.5 m of a sign of its class joins
    it. What is left is placed by its apparent size (0.6 m sign) and kept only with a box of at least 35 px
-   and a sure class. Signs with the same code closer than 3 m are merged (the same sign in two
-   overlapping models).
+   and a sure class.
+5. **One sign, one point (D-137).** Candidates of the same code closer than 3 m are merged. Within 20 m
+   they are merged when one point lies within 0.8 m (median) of all their rays and no frame shows both in
+   directions more than 5° apart (then they are two signs, e.g. on both sides of a crossing). Single rays
+   of weakly triangulated candidates (ray spread over 0.3 m) that pass within 1.5 m of a well triangulated
+   sign of the same code move to that sign; a candidate left with rays from fewer than 2 frames is dropped.
+6. **Groups.** Signs of the same code within 30 m that appear in common frames get one `group` id (the
+   signs of one crossing, one parking zone entry). The overview draws a hull around each group.
 
 Each point carries `traffic_sign`, the classifier used, both confidences, `parking_relevant`, `position`
-(`triangulated` or `single-view (size)`), `intersections`, `spread_m`, `n_frames`, `colmap_model`,
+(`triangulated` or `single-view (size)`), `intersections`, `spread_m`, `height_m` (above ground, assuming a
+1.95 m camera), `group`, `group_size`, `n_frames`, `colmap_model`,
 `best_crop` and the frame names.
 
 ## Known limits (R-251)
 
 - About 80 % of the signs are right in a hand check; recall is not measured.
-- Signs hung over the road (350) are over-counted: their rays from far away do not meet within 0.6 m.
+- Signs hung over the road on mast arms (350 at crossings, 3.8 to 5.1 m high) are placed less precisely
+  (ray spread 0.7 to 1.6 m): they are seen mostly from ahead, so the rays are nearly parallel. A crossing on
+  the main road in Brombach has at least 4 signs 350 (2 overhead, 2 on posts, checked in one frame); the
+  layer has 6 points there, one group.
 - Single-view positions come from an assumed sign size and can be 5 to 10 m off.
 - No arrow variants of 283/286 (start, middle, end), 278 without the speed, and the supplementary signs
   under parking signs are rarely detected as signs of their own.

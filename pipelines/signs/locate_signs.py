@@ -49,9 +49,13 @@ GAP_MAX = 0.6         # max closest-approach distance between two rays (m)
 RANGE = (1.5, 30.0)   # ray length window (m)
 MIN_ANGLE = 4.0       # min horizontal angle between rays (deg)
 HEIGHT = (-1.5, 3.5)  # sign height relative to the camera (m)
+CAMERA_HEIGHT = 1.95  # lens above ground (m); only used to report sign heights
 ATTACH_M = 2.5      # a lone ray joins a triangulated sign of the same class it passes this close to (m)
 MIN_BOX_SINGLE = 35 # single-view signs need a box at least this high (px in a 1280 px, 72 deg view: closer than ~17 m)
 MERGE_M = 3.0       # final signs of the same code closer than this are one sign (overlapping COLMAP models)
+MERGE_RADIUS_M = 20.0  # same-code candidates this close are tested for being one sign
+ABSORB_M = 1.5      # a weak candidate joins a well-triangulated one of its code whose point its rays pass this close to
+JOINT_RAY_M = 0.8   # ... and merged when one point lies within this median distance of all their rays
 PARKING = ("283", "286", "290", "314", "315", "325", "1020", "1040", "1042", "1044", "1052", "1053", "1060")
 
 ll = {}
@@ -263,16 +267,139 @@ def gdesc_codes(gid):
     return next((m["det"]["gtsign"][0][1] for m in dets if m["det"]["gtsign"][0][0] == gid), "?").split(";")[0]
 
 
-# merge signs of the same code closer than MERGE_M (same sign reconstructed in two overlapping models)
+# Merge candidates of the same code that are one physical sign: within MERGE_RADIUS_M of each other, no frame
+# shows both in directions more than 5 deg apart (then they are two signs), and one point explains all their rays
+# (median ray distance <= JOINT_RAY_M). This removes the duplicates of signs seen from far off (hung over the
+# road, R-251) while two signs on both sides of a crossing stay apart. Candidates closer than MERGE_M always merge.
+def joint_fit(members):
+    """Least-squares point closest to the rays of `members`, and the median distance of the rays to it."""
+    a_, b_ = np.zeros((3, 3)), np.zeros(3)
+    for x in members:
+        d_ = dets[x]["d"]
+        m_ = np.eye(3) - np.outer(d_, d_)
+        a_ += m_
+        b_ += m_ @ dets[x]["c"]
+    p_ = np.linalg.lstsq(a_, b_, rcond=None)[0]
+    dist = [np.linalg.norm(np.cross(p_ - dets[x]["c"], dets[x]["d"])) for x in members]
+    ahead = all(float((p_ - dets[x]["c"]) @ dets[x]["d"]) > RANGE[0] for x in members)
+    return p_, float(np.median(dist)), ahead
+
+
+def good(s_):
+    """Triangulated with rays that meet closely: its position is trusted."""
+    return s_["n_pairs"] > 0 and s_["spread_m"] is not None and s_["spread_m"] <= 0.3
+
+
+def ray_median(s_, p_):
+    """Median distance of the rays of candidate s_ to the point p_ (rays pointing away count as far)."""
+    out = []
+    for x in s_["members"]:
+        v = p_ - dets[x]["c"]
+        out.append(np.linalg.norm(np.cross(v, dets[x]["d"])) if float(v @ dets[x]["d"]) > RANGE[0] else 99.0)
+    return float(np.median(out))
+
+
+def seen_apart(s1, s2, min_deg=5.0):
+    """True if one frame shows both candidates in clearly different directions: then they are two signs."""
+    by_frame = defaultdict(list)
+    for x in s1["members"]:
+        by_frame[dets[x]["frame"]].append(dets[x]["d"])
+    for y in s2["members"]:
+        for d1 in by_frame.get(dets[y]["frame"], []):
+            if math.degrees(math.acos(min(1.0, float(d1 @ dets[y]["d"])))) > min_deg:
+                return True
+    return False
+
+
 signs.sort(key=lambda s_: (s_["n_pairs"], len(s_["members"])), reverse=True)
-merged = []
+changed = True
+while changed:
+    changed = False
+    for i_, s1 in enumerate(signs):
+        for j_ in range(i_ + 1, len(signs)):
+            s2 = signs[j_]
+            if not same_sign(sign_code(s1).replace("DE:", ""), sign_code(s2).replace("DE:", "")):
+                continue
+            near = np.linalg.norm(s1["pos"][:2] - s2["pos"][:2]) < MERGE_M
+            if not near and (np.linalg.norm(s1["pos"][:2] - s2["pos"][:2]) > MERGE_RADIUS_M or seen_apart(s1, s2)):
+                continue
+            both = sorted(set(s1["members"]) | set(s2["members"]))
+            p_, med, ahead = joint_fit(both)
+            # a weak candidate (rays far apart, or one view) whose rays pass close to a well-triangulated one
+            absorb = None
+            for strong_, weak_ in ((s1, s2), (s2, s1)):
+                if good(strong_) and not good(weak_) and ray_median(weak_, strong_["pos"]) <= ABSORB_M:
+                    absorb = strong_
+            if absorb is not None and not near:
+                keep_pos = (absorb["pos"], absorb["method"], absorb["n_pairs"], absorb["spread_m"])
+                s1["members"] = both
+                s1["pos"], s1["method"], s1["n_pairs"], s1["spread_m"] = keep_pos
+                signs.pop(j_)
+                changed = True
+                break
+            if near or (ahead and med <= JOINT_RAY_M and len({dets[x]["frame"] for x in both}) >= 3):
+                s1["members"] = both
+                if not near:
+                    s1["pos"] = p_
+                    s1["method"] = "triangulated"
+                    s1["n_pairs"] = s1["n_pairs"] + s2["n_pairs"]
+                    s1["spread_m"] = round(med, 2)
+                signs.pop(j_)
+                changed = True
+                break
+        if changed:
+            break
+
+# Rays of weak candidates that pass close to a well-triangulated sign of the same code are moved to that sign
+# (unless that sign already has a detection in the same frame); what is left of a weak candidate is placed again
+# from its remaining rays, or dropped when they come from fewer than 2 frames.
+for t in [s_ for s_ in signs if good(s_)]:
+    t_frames = {dets[x]["frame"] for x in t["members"]}
+    for w in [s_ for s_ in signs if not good(s_)]:
+        if not same_sign(sign_code(t).replace("DE:", ""), sign_code(w).replace("DE:", "")):
+            continue
+        if np.linalg.norm(t["pos"][:2] - w["pos"][:2]) > MERGE_RADIUS_M:
+            continue
+        moved = [x for x in w["members"] if dets[x]["frame"] not in t_frames and ray_median({"members": [x]}, t["pos"]) <= ABSORB_M]
+        if not moved:
+            continue
+        t["members"] = sorted(set(t["members"]) | set(moved))
+        t_frames |= {dets[x]["frame"] for x in moved}
+        w["members"] = [x for x in w["members"] if x not in moved]
+        w["dirty"] = True
+kept = []
 for s_ in signs:
-    host = next((m for m in merged if same_sign(sign_code(m).replace("DE:", ""), sign_code(s_).replace("DE:", "")) and np.linalg.norm(m["pos"][:2] - s_["pos"][:2]) < MERGE_M), None)
-    if host is None:
-        merged.append(s_)
-    else:
-        host["members"] = sorted(set(host["members"]) | set(s_["members"]))
-signs = merged
+    if s_.get("dirty"):
+        if len({dets[x]["frame"] for x in s_["members"]}) < 2:
+            continue
+        p_, med, ahead = joint_fit(s_["members"])
+        if ahead:
+            s_["pos"], s_["spread_m"] = p_, round(med, 2)
+    kept.append(s_)
+signs = kept
+
+# Groups: signs of the same code within GROUP_M that appear in common frames belong to one sighting sequence
+# (e.g. the signs on both sides of one crossing); the overview draws a hull around each group.
+GROUP_M = 30.0
+parent = list(range(len(signs)))
+
+
+def root(i):
+    while parent[i] != i:
+        parent[i] = parent[parent[i]]
+        i = parent[i]
+    return i
+
+
+frames_by_sign = [{dets[x]["frame"] for x in s_["members"]} for s_ in signs]
+for i_ in range(len(signs)):
+    for j_ in range(i_ + 1, len(signs)):
+        if (frames_by_sign[i_] & frames_by_sign[j_] and np.linalg.norm(signs[i_]["pos"][:2] - signs[j_]["pos"][:2]) < GROUP_M
+                and same_sign(sign_code(signs[i_]).replace("DE:", ""), sign_code(signs[j_]).replace("DE:", ""))):
+            parent[root(i_)] = root(j_)
+group_ids = {}
+group_of = [group_ids.setdefault(root(i_), len(group_ids)) for i_ in range(len(signs))]
+group_size = [group_of.count(g) for g in group_of]
 
 feats = []
 for sid, s in enumerate(signs):
@@ -288,7 +415,7 @@ for sid, s in enumerate(signs):
     lon, lat = to_ll.transform(float(s["pos"][0]), float(s["pos"][1]))
     best = max(mem, key=lambda m: m["det"]["det_conf"] * m["det"]["box_h_px"])
     feats.append({"type": "Feature", "geometry": {"type": "Point", "coordinates": [round(lon, 8), round(lat, 8)]}, "properties": {
-        "id": sid, "traffic_sign": f"DE:{code}" if code else "", "stvo_class_numbers": gcode if kk.startswith("g") else "",
+        "id": sid, "group": group_of[sid], "group_size": group_size[sid], "traffic_sign": f"DE:{code}" if code else "", "stvo_class_numbers": gcode if kk.startswith("g") else "",
         "classifier": "GTSIGN-220 ViT" if kk.startswith("g") else "Panoramax classify_de_road_signs",
         "gtsign_conf_median": round(float(np.median([x[2] for x in g if x[0] == gid])), 3),
         "pnx_code": pnx_top, "pnx_agrees": bool(gcode != "?" and same_sign(pnx_top.replace("DE:", "").split(",")[0], gcode)),
@@ -296,7 +423,8 @@ for sid, s in enumerate(signs):
         "position": s["method"], "intersections": s["n_pairs"], "spread_m": s["spread_m"],
         "n_frames": len({m["frame"] for m in mem}), "n_detections": len(mem),
         "det_conf_max": max(m["det"]["det_conf"] for m in mem),
-        "colmap_model": mem[0]["model"], "best_crop": f"crops/{best['frame']}/{best['i']:02d}.jpg",
+        "colmap_model": mem[0]["model"],
+        "height_m": round(float(s["pos"][2] - np.median([m["c"][2] for m in mem])) + CAMERA_HEIGHT, 1), "best_crop": f"crops/{best['frame']}/{best['i']:02d}.jpg",
         "frames": ",".join(sorted({m["frame"] for m in mem})),
         "model_id": "yolo11m_panoramax + GTSIGN-220 vit_gtsign_all_classes + Panoramax/classify_de_road_signs"}})
 OUTP.write_text(json.dumps({"type": "FeatureCollection", "features": feats}, indent=0))

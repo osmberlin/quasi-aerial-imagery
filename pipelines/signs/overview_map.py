@@ -20,6 +20,7 @@ import rasterio
 from pyproj import Transformer
 from rasterio.enums import Resampling
 from scipy.ndimage import distance_transform_edt
+from scipy.spatial import ConvexHull
 
 ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
 ap.add_argument("--mosaic", type=Path, required=True)
@@ -90,7 +91,7 @@ pts.sort(key=lambda t: -sum(1 for u in pts if math.hypot(u[0] - t[0], u[1] - t[1
 parts = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w}" height="{h}" '
          f'viewBox="0 0 {w} {h}" font-family="Helvetica, Arial, sans-serif">',
          f'<image href="data:image/jpeg;base64,{base64.b64encode(bg_path.read_bytes()).decode()}" x="0" y="0" width="{w}" height="{h}"/>']
-lines, labels, dots = [], [], []
+lines, labels, dots, placed = [], [], [], []
 n_svg = 0
 for px, py, p in pts:
     spot = None
@@ -107,6 +108,7 @@ for px, py, p in pts:
         spot = (px + S, py - S)
     x, y = spot
     taken.append((x - S / 2 - 3, y - S / 2 - 3, x + S / 2 + 3, y - S / 2 + label_h))
+    placed.append((px, py, p))
     href, is_svg = icon_for(p["traffic_sign"], args.run / p["best_crop"])
     n_svg += is_svg
     col = "#d00000" if p["parking_relevant"] else "#1d4ed8"
@@ -120,9 +122,27 @@ for px, py, p in pts:
     r = 4 if p["position"] == "triangulated" else 3
     fill = col if p["position"] == "triangulated" else "white"
     dots.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r}" fill="{fill}" stroke="{col}" stroke-width="1.5"/>')
-parts += lines + dots + labels
+# hull around each group of two or more signs: their points and their labels (as in OSMCha2's group hulls)
+hulls = []
+groups = {}
+for (px, py, p), box in zip(placed, taken):
+    if p.get("group_size", 1) > 1:
+        g = groups.setdefault(p["group"], [])
+        g += [(px, py), (box[0], box[1]), (box[2], box[1]), (box[0], box[3]), (box[2], box[3])]
+for g, pts_g in groups.items():
+    a = np.array(pts_g, float)
+    c = a.mean(0)
+    a = c + (a - c) * 1.0 + np.sign(a - c) * 6  # a little padding
+    try:
+        hv = a[ConvexHull(a).vertices]
+    except Exception:
+        continue
+    path = " ".join(f"{x:.1f},{y:.1f}" for x, y in hv)
+    hulls.append(f'<polygon points="{path}" fill="#f59e0b" fill-opacity="0.14" stroke="#d97706" stroke-width="1.5" '
+                 f'stroke-linejoin="round" stroke-dasharray="5 3"/>')
+parts += hulls + lines + dots + labels
 parts.append(f'<text x="10" y="{h - 12}" font-size="13" fill="#222">{len(pts)} signs; red = parking-relevant; filled dot = '
-             f'triangulated, ring and "~" = single view; dashed frame = photo crop (no pictogram); {scale:.2f} m/px</text>')
+             f'triangulated, ring and "~" = single view; dashed frame = photo crop (no pictogram); orange hull = signs of one code seen in common frames; {scale:.2f} m/px</text>')
 parts.append("</svg>")
 args.out.write_text("\n".join(parts))
 print(args.out, w, h, "m/px", round(scale, 3), "pictograms", n_svg, "of", len(pts))
