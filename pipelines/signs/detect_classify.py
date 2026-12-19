@@ -18,6 +18,7 @@ from transformers import ViTForImageClassification
 
 W, FRAMES, OUT, NAMES = Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), Path(sys.argv[4])
 VIEW, HFOV, CONF, YAWS = 1280, 72.0, 0.30, list(range(0, 360, 45))
+BATCH = int(os.environ.get("SIGN_BATCH", "2"))
 dev = "mps" if torch.backends.mps.is_available() else "cpu"
 det = YOLO(str(W / os.environ.get("SIGN_DETECTOR", "yolo11m_panoramax.pt")))
 pcls = YOLO(str(W / "classify_de_road_signs.pt"))
@@ -69,7 +70,9 @@ for n in names:
         continue
     h, w = erp.shape[:2]
     views = {yaw: cv2.remap(erp, *view_maps(w, h, yaw), cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP) for yaw in YAWS}
-    res = det.predict([views[y] for y in YAWS], imgsz=VIEW, conf=CONF, device=dev, verbose=False)
+    # views in small batches: all 8 at 1280 px at once raise the memory peak (R-254)
+    res = [r for k in range(0, len(YAWS), BATCH)
+           for r in det.predict([views[y] for y in YAWS[k:k + BATCH]], imgsz=VIEW, conf=CONF, device=dev, verbose=False)]
     rows = []
     cdir = OUT / "crops" / Path(n).stem
     for yaw, r in zip(YAWS, res):

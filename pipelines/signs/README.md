@@ -92,7 +92,7 @@ pipelines/.venv/bin/python -I pipelines/signs/merge_sections.py --out imagery/<c
   imagery/<capture>/sections/S*
 ```
 
-`run_section.sh --help` lists the settings. It expects the weights in `<workspace>/third-party/panoramax-signs/`
+`run_section.sh --help` lists the settings. Detection stopped by the watchdog (rc 99) is retried up to 4 times, 60 s apart, and resumes where it stopped (D-139). It expects the weights in `<workspace>/third-party/panoramax-signs/`
 and the pictograms in `<workspace>/third-party/sign-icons/<name>/` (copies of the two folders above).
 
 Detection takes about 2.7 s per 5376 px frame with both classifiers on Apple Silicon (MPS), also when the
