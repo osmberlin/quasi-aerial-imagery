@@ -6,10 +6,12 @@ Lörrach pilot Brombach, is R-251; the class rule is D-136, merging and groups D
 
 | Script | In → out |
 |---|---|
+| [`run_section.sh`](run_section.sh) | one scene or section → `<section>/signs/` (the three steps below, resumable, detection under the watchdog); used as step `signs` of the Lörrach chain |
 | [`detect_classify.py`](detect_classify.py) | frames → `RUN/det/<frame>.json` (one per frame, resumable) and `RUN/crops/<frame>/<i>.jpg` |
 | [`locate_signs.py`](locate_signs.py) | detections + COLMAP models + GPS (+ per-model shifts) → `signs.geojson` |
 | [`overview_map.py`](overview_map.py) | layer + mosaic → `overview.svg`: each sign as its pictogram next to the street, code and id below, line to the point, a hull around each group |
 | [`contact_sheet.py`](contact_sheet.py) | layer → random sample of crops as one image + CSV for a hand check; agreement of the two classifiers |
+| [`merge_sections.py`](merge_sections.py) | the layers of several sections → one GeoJSON; the same sign in two overlapping sections (same code, < 3 m) becomes one point |
 | [`disagree_sheet.py`](disagree_sheet.py) | detections → every crop where the two classifiers name different signs, for a hand check |
 
 ## How it works
@@ -85,18 +87,13 @@ Pictograms for the overview come from two other osmberlin repositories:
 ## Run
 
 ```bash
-S=imagery/<capture>/<scene>
-ls $S/ingest/frames > $S/signs/frames.txt   # or only the frames in the COLMAP models
-nice -n 10 quasi-aerial-imagery/pipelines/signs/.venv/bin/python -I quasi-aerial-imagery/pipelines/signs/detect_classify.py \
-  third-party/panoramax-signs $S/ingest/frames $S/signs/run $S/signs/frames.txt
-quasi-aerial-imagery/pipelines/.venv/bin/python -I quasi-aerial-imagery/pipelines/signs/locate_signs.py \
-  --scene $S --run $S/signs/run --weights third-party/panoramax-signs \
-  --shifts $S/relax/aligned/shifts.json --out $S/signs/signs.geojson
-quasi-aerial-imagery/pipelines/.venv/bin/python -I quasi-aerial-imagery/pipelines/signs/overview_map.py \
-  --mosaic $S/relax/aligned/mosaic_5cm.tif --signs $S/signs/signs.geojson --run $S/signs/run \
-  --out $S/signs/review/overview.svg --icons <strassenraumkarte>/style/symbols/traffic_signs/DE \
-  <osm-traffic-sign-tool>/packages/traffic-sign-converter/src/data-svgs/DE/svgs
+pipelines/signs/run_section.sh imagery/<capture>/sections/S031
+pipelines/.venv/bin/python -I pipelines/signs/merge_sections.py --out imagery/<capture>/signs_all.geojson \
+  imagery/<capture>/sections/S*
 ```
+
+`run_section.sh --help` lists the settings. It expects the weights in `<workspace>/third-party/panoramax-signs/`
+and the pictograms in `<workspace>/third-party/sign-icons/<name>/` (copies of the two folders above).
 
 Detection takes about 2.7 s per 5376 px frame with both classifiers on Apple Silicon (MPS), also when the
 frames are read from a USB 2 disk (R-251). Crops and the frame names in the layer come from the private
