@@ -9,6 +9,7 @@ One folder per step. Each folder's README says what goes in, what comes out and 
 | 3 | [3-poses/](3-poses/) | frames + masks → COLMAP model with camera poses, scaled and placed by GPS |
 | 4 | [4-ground/](4-ground/) | model + frames + masks → ground image (GeoTIFF), frames aligned and blended |
 | 5 | [5-export/](5-export/) | ground image → OpenAerialMap COG + preview; viewer data |
+| – | [signs/](signs/) | frames + COLMAP models → GeoJSON point layer of German traffic signs, with a pictogram overview |
 | – | [evaluate/](evaluate/) | comparisons with references outside the pipeline (Berlin kerb survey, IGN orthophoto, any XYZ orthophoto) |
 | – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS) |
 
