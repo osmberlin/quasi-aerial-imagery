@@ -26,7 +26,11 @@ mkdir -p $OUT/review
 say() { print -r -- "=== $(date '+%F %T') $*" | tee -a $OUT/signs.log; }
 
 # frames of the models with a TXT export (the posed frames); sorted, unique
+# models marked collapsed in models/gps_residual.json (D-141) are left out, here and in locate_signs.py
+collapsed=()
+[ -f $S/models/gps_residual.json ] && collapsed=($($PY -I -c 'import json,sys; print(*json.load(open(sys.argv[1])).get("collapsed", []))' $S/models/gps_residual.json))
 for t in $S/scene/colmap/run/$MODELS/*/txt/images.txt(N); do
+  (( ${collapsed[(Ie)${t:h:h:t}]} )) && continue
   awk 'NR>4 && NF>=10 && $1 ~ /^[0-9]+$/ {print $10}' $t
 done | sort -u > $OUT/frames.txt
 n=$(wc -l < $OUT/frames.txt | tr -d ' ')

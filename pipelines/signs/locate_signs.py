@@ -3,7 +3,7 @@
     locate_signs.py --scene SCENE --run RUN --weights WEIGHTS --out signs.geojson [--shifts shifts.json] [--crs EPSG:25832]
 
 SCENE holds `ingest/photos.csv` (GPS per frame) and the COLMAP models `scene/colmap/run/<models>/<k>/txt`
-(`--models`, default `sparse-relax`); RUN is the output folder of detect_classify.py. Each model with at least
+(`--models`, default `sparse-relax`; models listed as `collapsed` in `models/gps_residual.json` are skipped); RUN is the output folder of detect_classify.py. Each model with at least
 20 frames is georeferenced as render_ground_ortho.py does it (levelled from the cameras, 2D similarity of the
 camera centres to GPS), then moved by its 2D shift from `--shifts` (align_models.py: model name `m<k>`), so the
 points match the aligned mosaic. Method and thresholds: README.md.
@@ -76,9 +76,12 @@ INV = {  # ERP convention -> pixel angles (lon, lat-from-top) back to a camera r
 
 # poses: frame stem -> (model k, centre xyz in metres (x, y in CRS, z relative), to_geo dir function)
 poses, model_info = {}, {}
+# models the chain marked as collapsed (GPS residual over its limit, D-141) are left out: their signs land tens of metres off
+gate = PILOT / "models" / "gps_residual.json"
+collapsed = set(json.loads(gate.read_text()).get("collapsed", [])) if gate.exists() else set()
 for mdir in sorted((p for p in (PILOT / "scene/colmap/run" / args.models).iterdir() if p.name.isdigit()), key=lambda p: int(p.name)):
     txt = mdir / "txt"
-    if not (txt / "images.txt").exists():
+    if not (txt / "images.txt").exists() or mdir.name in collapsed:
         continue
     images, points = rgo.read_model(txt)
     if len(images) < 20:
