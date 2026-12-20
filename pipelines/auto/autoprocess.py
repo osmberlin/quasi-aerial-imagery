@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Prototype: the quasi-aerial pipeline as one job with fixed if-then checks and a status file.
 
-Concept: streetlevel-ortho/docs/plans/2026-12-20-quasi-aerial-webservice.md. The job writes
+Concept: docs/plans/2026-12-20-quasi-aerial-webservice.md. The job writes
 <job>/status.json after every check and step, in the shape a status endpoint would serve:
 state (queued, checking, rejected, running, failed, done), the current step, every check with
 result pass / warn / fail, its measured value, its threshold and a message for the uploader.
