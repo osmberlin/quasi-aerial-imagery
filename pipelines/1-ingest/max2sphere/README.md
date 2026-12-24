@@ -1,8 +1,8 @@
 # max2sphere patch (GoPro MAX 2 frame sizes)
 
 [trek-view/max2sphere](https://github.com/trek-view/max2sphere) stitches the two EAC tracks of a GoPro `.360`
-file into equirectangular frames. Download it (we used the master zip of 2026-10-14) to
-`<workspace>/third-party/max2sphere/` next to this repository, or anywhere and set `MAX2SPHERE` to the
+file into equirectangular frames. `third-party/fetch.sh` downloads it to
+`third-party/max2sphere/`, applies this patch and builds it. It can also live anywhere else: set `MAX2SPHERE` to the
 binary (`ingest_360_video.py --max2sphere` also works).
 `max2-templates.patch` adds two frame templates and an environment override:
 

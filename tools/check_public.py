@@ -40,9 +40,9 @@ ALLOWED = {("tools/check_public.py", w) for _, w in FORBIDDEN}
 
 
 def secret_values() -> list[str]:
-    """Values from <workspace>/secrets.env (outside the repository), so a pasted token is caught without
+    """Values from .env (ignored by git), so a pasted token is caught without
     the check itself having to contain it."""
-    env = REPO.parent / "secrets.env"
+    env = REPO / ".env"
     if not env.exists():
         return []
     values = []
@@ -77,7 +77,7 @@ def check() -> list[str]:
         except (UnicodeDecodeError, OSError):
             continue
         if any(v in text for v in secrets):
-            problems.append(f"{rel}: contains a value from secrets.env")
+            problems.append(f"{rel}: contains a value from .env")
         for pattern, what in FORBIDDEN:
             if (rel, what) in ALLOWED:
                 continue

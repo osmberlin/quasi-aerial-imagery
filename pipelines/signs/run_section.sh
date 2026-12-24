@@ -7,21 +7,21 @@
 # Writes <section>/signs/: run/ (det/*.json, crops/), frames.txt, signs.geojson, review/overview.svg, signs.log.
 # Resumable: frames with a det/*.json are skipped; positions and overview are recomputed every time (seconds).
 # Environment: SIGNS_PYTHON (default pipelines/signs/.venv), PYTHON (pipelines/.venv), SIGN_WEIGHTS
-# (default <workspace>/third-party/panoramax-signs), SIGN_ICONS (colon-separated pictogram folders, default
-# every folder in <workspace>/third-party/sign-icons), NICE (default 10), MODELS (default sparse), DETECT_TRIES and
+# (default third-party/panoramax-signs), SIGN_ICONS (colon-separated pictogram folders, default
+# every folder in third-party/sign-icons), NICE (default 10), MODELS (default sparse), DETECT_TRIES and
 # DETECT_PAUSE (watchdog kills retried, default 4 tries, 60 s apart), SIGN_BATCH (views per detector call, default 2),
 # watchdog limits as in common/guarded_run.sh (defaults here: MIN_FREE_GB 9, MAX_RSS_MB 5000, MAX_SWAP_GROWTH_MB 8000).
 case "${1:-}" in -h|--help|"") sed -n '2,/^set /p' $0 | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;; esac
 set -eu
-HERE=${0:A:h}; PL=${HERE:h}; WS=${PL:h:h}
+HERE=${0:A:h}; PL=${HERE:h}; REPO=${PL:h}
 S=${1:A}; OUT=$S/signs
 SIGNS_PY=${SIGNS_PYTHON:-$HERE/.venv/bin/python}; PY=${PYTHON:-$PL/.venv/bin/python}
-WEIGHTS=${SIGN_WEIGHTS:-$WS/third-party/panoramax-signs}; NICE=${NICE:-10}; MODELS=${MODELS:-sparse}
+WEIGHTS=${SIGN_WEIGHTS:-$REPO/third-party/panoramax-signs}; NICE=${NICE:-10}; MODELS=${MODELS:-sparse}
 DETECT_TRIES=${DETECT_TRIES:-4}; DETECT_PAUSE=${DETECT_PAUSE:-60}
 # The swap limit of the watchdog counts the whole system: a COLMAP run of the chain next to this step tripped it
 # at 3.5 GB while detection itself used under 1 GB. This step's own memory stays limited by MAX_RSS_MB.
 export MIN_FREE_GB=${MIN_FREE_GB:-9} MAX_RSS_MB=${MAX_RSS_MB:-5000} MAX_SWAP_GROWTH_MB=${MAX_SWAP_GROWTH_MB:-8000}
-if [ -n "${SIGN_ICONS:-}" ]; then icons=(${(s/:/)SIGN_ICONS}); else icons=($WS/third-party/sign-icons/*(/N)); fi
+if [ -n "${SIGN_ICONS:-}" ]; then icons=(${(s/:/)SIGN_ICONS}); else icons=($REPO/third-party/sign-icons/*(/N)); fi
 mkdir -p $OUT/review
 say() { print -r -- "=== $(date '+%F %T') $*" | tee -a $OUT/signs.log; }
 

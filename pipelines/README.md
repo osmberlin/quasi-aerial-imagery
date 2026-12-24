@@ -49,9 +49,9 @@ point clouds, weights and videos). Keep them next to it:
 ```
 <workspace>/
 ├── quasi-aerial-imagery/   this repository
-├── imagery/                frames and scene folders, one folder per capture
-├── third-party/            max2sphere
-└── secrets.env             optional: tile URL of a reference orthophoto (may contain a token)
+│   ├── third-party/        max2sphere, sign models, pictograms: fetched by third-party/fetch.sh, ignored by git
+│   └── .env                optional: tile URL of a reference orthophoto (may contain a token), ignored by git
+└── data/                   frames, scenes, runs and results, one folder per capture
 ```
 
 Each scene writes only below its own folder; nothing is shared between scenes.

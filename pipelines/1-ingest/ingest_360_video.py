@@ -36,11 +36,10 @@ from pathlib import Path
 
 import numpy as np
 
-# max2sphere binary: $MAX2SPHERE, else <workspace>/third-party/max2sphere/max2sphere (the folder that
-# contains this repository), else max2sphere on PATH. Build it with the patch in max2sphere/.
-_WS_MAX2SPHERE = Path(__file__).resolve().parents[3] / "third-party" / "max2sphere" / "max2sphere"
+# max2sphere binary: $MAX2SPHERE, else third-party/max2sphere/max2sphere in this repository, else max2sphere on PATH. Build it with the patch in max2sphere/.
+_REPO_MAX2SPHERE = Path(__file__).resolve().parents[2] / "third-party" / "max2sphere" / "max2sphere"
 DEFAULT_MAX2SPHERE = os.environ.get("MAX2SPHERE") or (
-    str(_WS_MAX2SPHERE) if _WS_MAX2SPHERE.exists() else "max2sphere")
+    str(_REPO_MAX2SPHERE) if _REPO_MAX2SPHERE.exists() else "max2sphere")
 TRACK_SLOTS = (0, 5)  # max2sphere reads track0/ and track5/; the stream indices differ by camera
 # Track sizes max2sphere has a frame template for (width, height) -> (label, native ERP width,
 # default ERP width). Default width: 5376 for 5.6K and 8K tracks (same memory and disk budget as

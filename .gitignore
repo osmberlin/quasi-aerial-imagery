@@ -1,1 +1,5 @@
 .DS_Store
+# Tile URLs with tokens; see .env.example
+.env*
+!.env.example
+secrets.env

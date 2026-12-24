@@ -17,10 +17,10 @@ What has been measured so far: [docs/learnings.md#accuracy](../../docs/learnings
 `scene_ground.sh` runs the kerb metrics and the registration by itself when the scene is in Berlin
 (`FETCH_REFERENCE=1` downloads the lines from the WFS) or when `REFERENCE_DIR` holds
 `bd_bordstein.geojson`. `run_scene.sh` runs `compare_with_reference.py` when `REFERENCE_URL_VAR` names a
-line in `<workspace>/secrets.env`:
+line in `.env`:
 
 ```bash
-# <workspace>/secrets.env, outside the repository; the URL may contain a token
+# .env at the root of this repository, ignored by git; the URL may contain a token
 REFERENCE_TILES_URL='https://tiles.example.org/{z}/{x}/{y}.jpg'
 ```
 

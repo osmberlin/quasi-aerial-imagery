@@ -69,7 +69,7 @@ uv venv --python 3.12 pipelines/signs/.venv
 uv pip install --python pipelines/signs/.venv/bin/python ultralytics transformers
 ```
 
-Weights go into `<workspace>/third-party/panoramax-signs/` (never into git):
+Weights go into `third-party/panoramax-signs/` (never into git):
 
 | File | Source | Licence |
 |---|---|---|
@@ -82,18 +82,18 @@ Weights go into `<workspace>/third-party/panoramax-signs/` (never into git):
 Pictograms for the overview come from two other osmberlin repositories:
 [strassenraumkarte](https://github.com/osmberlin/strassenraumkarte) (`style/symbols/traffic_signs/DE`) and
 [osm-traffic-sign-tool](https://github.com/osmberlin/osm-traffic-sign-tool)
-(`packages/traffic-sign-converter/src/data-svgs/DE/svgs`). A sign without a pictogram is shown as its crop.
+(`packages/internal_svgs/src/data-svgs/DE/svgs`). A sign without a pictogram is shown as its crop.
 
 ## Run
 
 ```bash
-pipelines/signs/run_section.sh imagery/<capture>/sections/S031
-pipelines/.venv/bin/python -I pipelines/signs/merge_sections.py --out imagery/<capture>/signs_all.geojson \
-  imagery/<capture>/sections/S*
+pipelines/signs/run_section.sh data/<capture>/sections/S031
+pipelines/.venv/bin/python -I pipelines/signs/merge_sections.py --out data/<capture>/signs_all.geojson \
+  data/<capture>/sections/S*
 ```
 
-`run_section.sh --help` lists the settings. Detection stopped by the watchdog (rc 99) is retried up to 4 times, 60 s apart, and resumes where it stopped (D-139). It expects the weights in `<workspace>/third-party/panoramax-signs/`
-and the pictograms in `<workspace>/third-party/sign-icons/<name>/` (copies of the two folders above).
+`run_section.sh --help` lists the settings. Detection stopped by the watchdog (rc 99) is retried up to 4 times, 60 s apart, and resumes where it stopped (D-139). It expects the weights in `third-party/panoramax-signs/`
+and the pictograms in `third-party/sign-icons/<name>/` (copies of the two folders above).
 
 Detection takes about 2.7 s per 5376 px frame with both classifiers on Apple Silicon (MPS), also when the
 frames are read from a USB 2 disk (R-251). Crops and the frame names in the layer come from the private

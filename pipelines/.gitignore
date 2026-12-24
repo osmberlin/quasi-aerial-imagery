@@ -6,7 +6,7 @@ __pycache__/
 .pytest_cache/
 
 # Imagery, reconstructions, model weights and videos never belong in this repository.
-# They live outside it, in <workspace>/imagery/ and <workspace>/third-party/.
+# Imagery lives outside it, in <workspace>/data/; weights in the ignored part of third-party/.
 *.jpg
 *.jpeg
 *.png

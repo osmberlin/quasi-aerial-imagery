@@ -2,7 +2,7 @@
 
 Date: 2026-10-14. Platform: macOS (arm64), Homebrew ffmpeg 9.0.2 (`--enable-videotoolbox`, no OpenCL), exiftool 13.55.
 
-Test file: `imagery/<capture>/GS017828.360` (1.24 GB, 164.898 s).
+Test file: `data/<capture>/GS017828.360` (1.24 GB, 164.898 s).
 
 ## Summary
 
@@ -67,7 +67,7 @@ The stock Makefile-MacM1 points to `/opt/homebrew/opt/jpeg/include`, which does 
 
 ### Extract matching tracks (one frame tested, at 30 s)
 ```
-S="<workspace>/imagery/<capture>/GS017828.360"
+S="<workspace>/data/<capture>/GS017828.360"
 T=.../scratch/max2sphere_test
 mkdir -p "$T/track0" "$T/track5" "$T/STITCHED"
 ffmpeg -hide_banner -loglevel error -ss 30 -i "$S" -map 0:0 -frames:v 1 -q:v 1 -y "$T/track0/frame0001.jpg"
@@ -173,8 +173,8 @@ The script writes `selected_frames.csv` with `ffmpeg_index` (1-based, matches ff
 Per-frame steps are tested (frame at 30 s). The full-clip run is **not executed**. Paths below assume scratch as the working directory.
 
 ```bash
-SCR="<workspace>/imagery/<capture>/scratch"
-SRC="<workspace>/imagery/<capture>/GS017828.360"
+SCR="<workspace>/data/<capture>/scratch"
+SRC="<workspace>/data/<capture>/GS017828.360"
 MS2S="$SCR/max2sphere_src/max2sphere-main/max2sphere"
 RUN="$SCR/run_GS017828"
 mkdir -p "$RUN/track0" "$RUN/track5" "$RUN/STITCHED" "$RUN/selected"

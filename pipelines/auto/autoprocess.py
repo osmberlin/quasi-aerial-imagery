@@ -14,7 +14,7 @@ Subcommands
           Post-run checks on the outputs of a finished run (Lörrach chain layout): COLMAP models,
           registration share, GPS residual per model, render failures, alignment against DOP20.
   run     not wired in the prototype: the compute steps are those of
-          imagery/2026-09-loerrach-max2/chain/loerrach_chain.sh. See the concept for the step list.
+          data/2026-09-loerrach-max2/chain/loerrach_chain.sh. See the concept for the step list.
 
 Thresholds are constants below; each cites the evidence it rests on (R-/D- rows in
 quasi-aerial-imagery/docs/log). Nothing here writes outside --job.

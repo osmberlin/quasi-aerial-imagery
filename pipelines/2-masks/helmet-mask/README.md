@@ -31,7 +31,7 @@ from pathlib import Path
 from helmet_mask import run_helmet_mask
 
 summary = run_helmet_mask(
-    Path("imagery/geo360-sample10/raw"),
+    Path("data/geo360-sample10/raw"),
     Path("qa/helmet_mask/mask.png"),
     Path("qa/helmet_mask/overlays"),
     boundary_json=Path("qa/helmet_mask/boundary.json"),

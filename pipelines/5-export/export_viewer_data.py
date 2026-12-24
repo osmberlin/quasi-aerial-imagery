@@ -37,8 +37,8 @@ from pyproj import Transformer
 REPO = Path(__file__).resolve().parents[2]
 WORKSPACE = REPO.parent
 # Scene results live outside the repository (imagery is never committed).
-IMAGERY = Path(os.environ.get("IMAGERY_DIR", WORKSPACE / "imagery"))
-OUT = Path(os.environ.get("VIEWER_DATA_DIR", IMAGERY / "viewer-data"))
+DATA = Path(os.environ.get("DATA_DIR", WORKSPACE / "data"))
+OUT = Path(os.environ.get("VIEWER_DATA_DIR", DATA / "viewer-data"))
 # Public exports must come from anonymised frames: ANONYMISED=1 reads the "<dir>-anon" results
 # (same poses, projections rebuilt from blurred frames) and marks the manifest.
 ANONYMISED = os.environ.get("ANONYMISED") == "1"
@@ -78,7 +78,7 @@ def first_existing(base: Path, path: str | list[str]) -> str | None:
 
 
 def export_scene(scene: dict, config_dir: Path) -> dict | None:
-    base = IMAGERY / (scene["dir"] + ("-anon" if ANONYMISED else ""))
+    base = DATA / (scene["dir"] + ("-anon" if ANONYMISED else ""))
     found = [(i, t, first_existing(base, p)) for i, t, p in scene["layers"]]
     present = [(i, t, base / p) for i, t, p in found if p]
     if not present:

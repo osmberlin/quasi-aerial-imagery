@@ -26,10 +26,10 @@ are what they are: [learnings.md](learnings.md).
 ## 2. Processing
 
 Setup once: [../pipelines/README.md#setup](../pipelines/README.md#setup). Then, for a capture in
-`<workspace>/imagery/<capture>/` (paths below are relative to the repository):
+`<workspace>/data/<capture>/` (paths below are relative to the repository):
 
 ```bash
-CAP=../imagery/2026-10-23-obernai
+CAP=../data/2026-10-23-obernai
 # frames with GPS from the video (1-ingest)
 MAX_RSS_MB=8000 MIN_FREE_GB=12 pipelines/common/guarded_run.sh $CAP/ingest/guard_log \
   pipelines/.venv/bin/python pipelines/1-ingest/ingest_360_video.py $CAP/GS010205.360 $CAP/ingest --spacing 1.5

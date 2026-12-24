@@ -2,7 +2,7 @@
 """Fetch reference orthophoto tiles for the extent of one of our GeoTIFFs and write comparison images.
 
 The tile URL template (XYZ, Web Mercator, e.g. https://example.org/{z}/{x}/{y}.jpg) is read from
-<workspace>/secrets.env (the folder that contains this repository; SECRETS_ENV overrides the path), line
+.env at the root of this repository (ignored by git; SECRETS_ENV overrides the path), line
 VAR='template', variable given by --url-var. It may contain a token, so it never goes into the repository
 or into any output.
 Outputs next to the input: <name>.ref.tif (reference warped onto our grid), <name>.compare.jpg
@@ -25,15 +25,15 @@ from PIL import Image
 from rasterio.transform import from_bounds
 from rasterio.warp import Resampling, reproject, transform_bounds
 
-WORKSPACE = Path(__file__).resolve().parents[3]
-SECRETS = Path(os.environ.get("SECRETS_ENV", WORKSPACE / "secrets.env"))
+REPO = Path(__file__).resolve().parents[2]
+SECRETS = Path(os.environ.get("SECRETS_ENV", REPO / ".env"))
 
 
 def url_template(var: str) -> str:
-    text = SECRETS.read_text()
+    text = SECRETS.read_text() if SECRETS.exists() else ""
     m = re.search(rf"^{var}='([^']+)'", text, re.M)
     if not m:
-        raise SystemExit(f"{var} not found in secrets.env")
+        raise SystemExit(f"{var} not found in {SECRETS}")
     return m.group(1)
 
 
@@ -53,7 +53,7 @@ def merc(x: int, y: int, z: int) -> tuple[float, float]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("geotiff", type=Path)
-    ap.add_argument("--url-var", default="REFERENCE_TILES_URL", help="variable in secrets.env with the XYZ tile URL template")
+    ap.add_argument("--url-var", default="REFERENCE_TILES_URL", help="variable in .env with the XYZ tile URL template")
     ap.add_argument("--zoom", type=int, default=19, help="zoom level of the reference tiles (z19 with 512 px tiles is about 9 cm/px in Berlin)")
     ap.add_argument("--tile-size", type=int, default=512)
     ap.add_argument("--scale", type=float, default=0.5, help="scale of the comparison JPG relative to our raster")

@@ -1,0 +1,5 @@
+# Weights, foreign code and pictograms are fetched, never committed (size, licences).
+*
+!.gitignore
+!README.md
+!fetch.sh

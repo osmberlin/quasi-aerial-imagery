@@ -30,7 +30,7 @@ pipelines/.venv/bin/python pipelines/5-export/export_viewer_data.py --scenes <sc
 cd viewer && bun run dev
 ```
 
-The scene list format is in the script's docstring (`--help`). Output goes to `<workspace>/imagery/viewer-data/`,
+The scene list format is in the script's docstring (`--help`). Output goes to `<workspace>/data/viewer-data/`,
 which `viewer/public/data` links to; see [viewer/README.md](../../viewer/README.md).
 
 ## Frames for Panoramax and Mapillary

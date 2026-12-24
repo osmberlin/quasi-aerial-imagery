@@ -26,11 +26,12 @@ Anything not written down is lost.
 
 ## Data
 
-- No imagery, reconstructions, model weights or videos in git. They live outside the repository in
-  `<workspace>/imagery/` and `<workspace>/third-party/`. Frames carry GPS positions and show people and
-  number plates.
+- No imagery, reconstructions, model weights or videos in git. Frames, scenes, runs and results live outside
+  the repository in `<workspace>/data/<capture>/`: frames carry GPS positions and show people and number
+  plates. Foreign software and weights live in `third-party/`, whose content is ignored; its
+  [README](third-party/README.md) names every source.
 - Never write run outputs to a path shared between datasets. Each scene writes below its own folder.
-- Do not delete anything under `imagery/` without asking. Reconstructions take hours to redo and the
+- Do not delete anything under `data/` without asking. Reconstructions take hours to redo and the
   source frames may have no other copy.
 - Heavy jobs (COLMAP, segmentation, renders) run under `pipelines/common/guarded_run.sh`, one at a time.
   Check for other running jobs first (`ps -ww -eo pid,etime,command | grep -E "colmap|python"`).
@@ -44,13 +45,17 @@ python3 tools/check_public.py
 ```
 
 It fails on images and other binary data, files over 5 MB, local absolute paths, account names and
-e-mail domains, private tile servers and tokens. Secrets stay in `<workspace>/secrets.env`, outside the
-repository.
+e-mail domains, private tile servers and tokens. Secrets stay in `.env` at the root of
+this repository, which is ignored; [.env.example](.env.example) lists the names.
+
+Plans go to `docs/plans/`, research to `docs/research/`; both are public. Whatever has to stay private goes
+to the same folders below `docs/internal/`.
 
 Internal material (owner notes, private experiment notes, blog drafts, chats, the scene list of the
 viewer) stays on disk through `.gitignore` files placed at the branch of the tree they concern, not at
 the root and not in every leaf: `docs/internal/` is ignored by [docs/.gitignore](docs/.gitignore),
-environments and data files by [pipelines/.gitignore](pipelines/.gitignore). Public documents do not
+environments and data files by [pipelines/.gitignore](pipelines/.gitignore), weights and foreign code by
+[third-party/.gitignore](third-party/.gitignore). Public documents do not
 link into `docs/internal/`.
 
 ## Layout

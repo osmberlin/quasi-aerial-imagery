@@ -20,10 +20,10 @@ Each case lives under `test-runs/<case>/`:
 
 | Case | Source imagery |
 |------|----------------|
-| `sample10-red` | `imagery/geo360-sample10/raw` |
-| `mid30-red` | `imagery/geo360-mid30/raw` |
-| `lpg2024-red` | `imagery/geo360-lpg-2024-mid20-raw` |
-| `admiral-forward30-blue` | `imagery/geo360-admiral-nord-20260418-forward30-raw` |
+| `sample10-red` | `data/geo360-sample10/raw` |
+| `mid30-red` | `data/geo360-mid30/raw` |
+| `lpg2024-red` | `data/geo360-lpg-2024-mid20-raw` |
+| `admiral-forward30-blue` | `data/geo360-admiral-nord-20260418-forward30-raw` |
 
 ## Regenerate
 

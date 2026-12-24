@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
+WORKSPACE = Path(__file__).resolve().parents[5]
 if str(REPO / "helmet-mask") not in sys.path:
     sys.path.insert(0, str(REPO / "helmet-mask"))
 
@@ -20,19 +21,19 @@ from helmet_mask.offsets import DEFAULT_FRAME_LEAK_TARGET  # noqa: E402
 CASES = [
     {
         "case": "sample10-red",
-        "input": REPO / "imagery/geo360-sample10/raw",
+        "input": WORKSPACE / "data/geo360-sample10/raw",
     },
     {
         "case": "mid30-red",
-        "input": REPO / "imagery/geo360-mid30/raw",
+        "input": WORKSPACE / "data/geo360-mid30/raw",
     },
     {
         "case": "lpg2024-red",
-        "input": REPO / "imagery/geo360-lpg-2024-mid20-raw",
+        "input": WORKSPACE / "data/geo360-lpg-2024-mid20-raw",
     },
     {
         "case": "admiral-forward30-blue",
-        "input": REPO / "imagery/geo360-admiral-nord-20260418-forward30-raw",
+        "input": WORKSPACE / "data/geo360-admiral-nord-20260418-forward30-raw",
     },
 ]
 

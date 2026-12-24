@@ -6,7 +6,7 @@
 #   2 COLMAP poses           <scene>/colmap/run/sparse/0                (3-poses/colmap_poses.sh)
 #   2b camera height         <scene>/ortho/camera_height.json           (4-ground/calibrate_camera_height.py)
 #   3 ground projection      <scene>/ortho/ground_nearest.tif, ground_median.tif (4-ground/render_ground_ortho.py)
-#   4 comparison with a reference orthophoto, only if <workspace>/secrets.env names one (evaluate/compare_with_reference.py)
+#   4 comparison with a reference orthophoto, only if .env names one (evaluate/compare_with_reference.py)
 # The standard ground product (vehicles and people excluded, frames co-registered, tiles) is scene_ground.sh, run afterwards.
 # Environment: GPS_STD (3), GPS_STD_Z (200), FLAT_PRIOR (0), SKY_ELEV (16), MASK_DIR, NO_GPS (0): see 3-poses/README.md.
 #   CAMERA_HEIGHT (2.0, used when the calibration is inconclusive), MEDIAN_RANGE (10), MEDIAN_NEAR (4.0: only frames this
@@ -56,7 +56,7 @@ if [ ! -f $SCENE/ortho/ground_median.tif ]; then log "3 ground projection"
   grep -E "coverage|mean_frames" $SCENE/ortho/median-run/stdout.log | tee -a $SCENE/scene.log; fi
 
 [ $NO_GPS = 1 ] && { log "done (no GPS: no reference comparison)"; exit 0; }
-# optional: a reference orthophoto as XYZ tiles, URL template in <workspace>/secrets.env (see evaluate/README.md)
+# optional: a reference orthophoto as XYZ tiles, URL template in .env (see evaluate/README.md)
 if [ -n "${REFERENCE_URL_VAR:-}" ]; then log "4 reference comparison"
   for t in $SCENE/ortho/ground_nearest.tif $SCENE/ortho/ground_median.tif; do
     [ -f $t ] && $PY $HERE/evaluate/compare_with_reference.py $t --url-var $REFERENCE_URL_VAR --scale ${COMPARE_SCALE:-0.25} | tail -1 | tee -a $SCENE/scene.log; done

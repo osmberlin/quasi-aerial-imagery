@@ -23,6 +23,7 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
+WORKSPACE = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(ROOT / "helmet-mask"))
 try:  # colour-stability score of the existing tool (used by M2)
     from helmet_mask.core import compute_pixel_variability
@@ -33,17 +34,17 @@ cv2.setNumThreads(2)
 
 SCENES = {
     "elsass": dict(
-        dir=ROOT / "imagery/2026-10-23-elsass-max2/scene-messstelle",
+        dir=WORKSPACE / "data/2026-10-23-elsass-max2/scene-messstelle",
         masks={"M0_hand": "colmap/helmet_mask.png", "M0_auto": "colmap/helmet_mask.auto.png"},
         roi_mask="M0_hand",
     ),
     "atelier": dict(
-        dir=ROOT / "imagery/2026-03-19-atelier",
+        dir=WORKSPACE / "data/2026-03-19-atelier",
         masks={"M0": "colmap/helmet_mask.png"},
         roi_mask="M0",
     ),
     "bruecke": dict(
-        dir=ROOT / "imagery/2026-03-20-bruecke",
+        dir=WORKSPACE / "data/2026-03-20-bruecke",
         masks={"M0": "colmap/helmet_mask.png"},
         roi_mask="M0",
     ),

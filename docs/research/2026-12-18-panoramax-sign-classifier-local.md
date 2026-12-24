@@ -125,7 +125,7 @@ It covers most gaps of `classify_de_road_signs` for parking: 290.2, 310/311, 314
 1044-30 (Bewohner), 1053-31 (Parkschein), 1053-34, 1053-38/39, 1060-31. Arrow variants of 283/286/314
 are merged into one class each, as in the Panoramax model; 317 has no class.
 
-Test on the same 20 crops (`imagery/2026-09-loerrach-max2/signs-test/gtsign_vit_results.csv`, script
+Test on the same 20 crops (`data/2026-09-loerrach-max2/signs-test/gtsign_vit_results.csv`, script
 `signs-test/scripts/gtsign_vit.py`, MPS, 0.09 s per crop; class IDs from `class_descriptions_and_stvo.csv`,
 `LABEL_n` = `Class_ID` n, consistent on all clear signs): 283 ×3, 286, 314, 267 ×3, 209 ×2 and 350 correct
 at 0.80–0.999; the "Radfahrer frei" plate correct as 1022-10 at 0.996 (Panoramax model: `bad`); the white
@@ -167,10 +167,10 @@ in the world frame.
 
 ## Smoke test (2026-12-18)
 
-Script: `imagery/2026-09-loerrach-max2/signs-test/scripts/signs_smoke.py` (outside git;
+Script: `data/2026-09-loerrach-max2/signs-test/scripts/signs_smoke.py` (outside git;
 copy into `pipelines/` when this is built). Frames: 6 copies from SONNE (`2026-09-27_Lörrach_01`:
 GSAC7719, GSAC7799, GSAD7879, rural; `…_02`: GSAG8313, GSAH8353, GSAH8393, town). Output:
-`imagery/2026-09-loerrach-max2/signs-test/out*/<frame>/{result.json,crops/}`, contact sheets
+`data/2026-09-loerrach-max2/signs-test/out*/<frame>/{result.json,crops/}`, contact sheets
 `crops_sheet.jpg`, `crops_sheet2.jpg`, sub-sign test `subsigns/`. Device MPS, detector conf ≥ 0.30.
 
 | Frame | Sign boxes (8 views) | of these ≥ 0.6 | SGBlur raw passes, boxes | Classes (my visual check) |
@@ -210,7 +210,7 @@ For a parking survey the Zusatzzeichen carry most of the meaning (times, Parksch
 ## Local setup steps
 
 1. Venv outside git: `uv venv --python 3.12 && uv pip install ultralytics huggingface_hub` (~0.7 GB).
-2. Weights into `<workspace>/third-party/panoramax-signs/`: `classify_de_road_signs.pt` (HF, no
+2. Weights into `third-party/panoramax-signs/`: `classify_de_road_signs.pt` (HF, no
    login), `yolo11m_panoramax.pt` (FixMyBerlin/panoramax-blur, or public `yolo11l` from HF), FixMyCity's
    `de_road_signs_mapping.csv`; record SHA-256.
 3. Frames → 8 pinhole views at pitch 0 (precompute the remap grids once per resolution).
@@ -219,7 +219,7 @@ For a parking survey the Zusatzzeichen carry most of the meaning (times, Parksch
 6. Classifier top-1 + top-5; drop `bad*`, map through the CSV; keep the crop file for review.
 7. Merge duplicates: same sign in overlapping views (bearing within ~2°) and in consecutive frames.
 8. Triangulate per sign from ≥ 2 frames with COLMAP poses; output GeoJSON points (type, confidence,
-   frame names, crop paths) under `imagery/2026-09-loerrach-max2/signs/`.
+   frame names, crop paths) under `data/2026-09-loerrach-max2/signs/`.
 9. Review page: crops per sign on a map, for manual correction of type and Zusatzzeichen.
 
 ## Speed for all frames
@@ -247,7 +247,7 @@ without Zusatzzeichen and arrows). Not yet verified by a run.
 
 ## Brombach pilot: a positioned sign layer (2026-12-19)
 
-Run on the Lörrach pilot `imagery/2026-09-loerrach-max2/pilot-brombach/` (5376 px ERP frames). Outputs
+Run on the Lörrach pilot `data/2026-09-loerrach-max2/pilot-brombach/` (5376 px ERP frames). Outputs
 are under `pilot-brombach/signs/` (outside git). The scripts are public in the quasi-aerial-imagery
 repository, `pipelines/signs/` (commit `4711605`, D-136; the run is R-251 there). The weights were copied to
 `third-party/panoramax-signs/` (with `SHA256SUMS`). The sign crops shown in the review sheets show no
