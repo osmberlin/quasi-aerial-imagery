@@ -100,7 +100,7 @@ DateTimeOriginal in the EXIF. No stitching:
 
 ```
 pipelines/.venv/bin/python pipelines/1-ingest/ingest_360_photos.py SRC_DIR OUT_DIR \
-  [--width 5376] [--copy] [--spacing M]
+  [--width 5376] [--jobs 4] [--readers 3] [--copy] [--spacing M]
 ```
 
 `OUT_DIR/frames/GSAAnnnn.jpg` are symlinks to the `.36P` files (the source stays read only; they
@@ -109,6 +109,20 @@ writes downscaled JPEG copies with the EXIF kept. `photos.csv` and `ingest.json`
 to the previous photo, the time interval and the speed. Check these numbers before running a scene:
 photos 2 s apart at cycling speed are 8 to 12 m apart (sample of 2026-10-21: median 9.0 m, 4.5 m/s),
 far wider than the 1.5 m video spacing, which matters for the median blend of the ground renderer.
+
+`--width` runs one photo at a time by default. `--jobs N` uses N worker processes for decoding,
+resizing and encoding, fed by `--readers N` threads (default `min(jobs, 3)`); at most `2*jobs`
+photos are in memory. The output does not depend on these two options. The EXIF pixel size is
+corrected in batches of 100 frames.
+
+A run can be interrupted and repeated with the same arguments. A frame gets its final name only when
+it is complete; existing frames are kept, leftover `.ingest-tmp.*` files are removed. The tool refuses
+if `frames/` holds `.jpg` files that are not in the photo list or that do not match the run (other
+source, capture time or width). If `photos.csv`, `ingest.json` and all frames are there for the same
+source and mode, it returns at once (a changed `--spacing` is not noticed then: use a new `OUT_DIR`).
+
+A photo that cannot be read or written is listed under `skipped` in `ingest.json` with a reason that
+starts with `failed:`. The exit code is 1 if more than 2 % of the photos fail; a rerun tries them again.
 
 ## Frames for Panoramax
 
