@@ -81,6 +81,9 @@ def main() -> int:
     palette = rng.integers(0, 255, (256, 3), dtype=np.uint8)
     t0 = time.time()
     for n, path in enumerate(frames):
+        out = args.out / f"{path.stem}.png"
+        if out.exists():  # resume after a stop: labels are written atomically, so an existing file is complete
+            continue
         erp = cv2.imread(str(path))
         crops = [cv2.cvtColor(cv2.remap(erp, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP), cv2.COLOR_BGR2RGB)
                  for mx, my, _, _ in views]
@@ -95,7 +98,10 @@ def main() -> int:
         lab = np.full((eh, ew), 255, np.uint8)
         cov = best >= 0
         lab[cov] = stack[best[cov], vi[cov], ui[cov]]
-        cv2.imwrite(str(args.out / f"{path.stem}.png"), lab)
+        tmp = args.out / f"{path.stem}.tmp.png"
+        if not cv2.imwrite(str(tmp), lab):  # e.g. disk full: never move a broken label into place
+            raise SystemExit(f"could not write {tmp}")
+        tmp.replace(out)
         if n < 3:
             small = cv2.resize(erp, (ew, eh), interpolation=cv2.INTER_AREA)
             prev = cv2.addWeighted(small, 0.45, palette[lab][..., ::-1], 0.55, 0)
