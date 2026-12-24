@@ -278,16 +278,18 @@ def main(argv=None):
 
 
 def write_ties(path, crs, models, adj, ties):
-    """Tie points and adjustment for align_models.py: positions are those of the models with GPS fit only (no shift)."""
+    """Tie points and adjustment for align_models.py: positions are those of the models with GPS fit only (no placement)."""
+    raw = lambda i, xy: models[i].move0.inverse(np.asarray(xy)[:2])
     rows = [dict(kind=x["kind"], model_a=models[x["a"]].key, model_b=models[x["b"]].key,
-                 a=[round(float(v), 3) for v in x["pa"][:2] - models[x["a"]].shift0], b=[round(float(v), 3) for v in x["pb"][:2] - models[x["b"]].shift0],
+                 a=[round(float(v), 3) for v in raw(x["a"], x["pa"])], b=[round(float(v), 3) for v in raw(x["b"], x["pb"])],
                  weight=round(x["w"] / x["sd"] ** 2, 3), sigma_m=round(x["sd"], 3), residual_m=round(x["resid"], 3)) for x in ties]
     ms = []
     for i, m in enumerate(models):
         q, r = adj.p[4 * i:4 * i + 4], adj.radius[i]
         ms.append(dict(model=m.key, frames=len(m.frames), anchored_by=m.anchored, shift_present=[round(float(v), 2) for v in m.shift0],
-                       centre=[round(float(v), 3) for v in adj.centre[i] - m.shift0], shift=[round(float(v), 3) for v in m.shift0 + q[:2]],
-                       rotation_deg=round(math.degrees(q[2] / r), 3), scale=round(1 + float(q[3] / r), 5),
+                       centre=[round(float(v), 3) for v in raw(i, adj.centre[i])],
+                       shift=[round(float(v), 3) for v in adj.centre[i] + q[:2] - raw(i, adj.centre[i])],
+                       rotation_deg=round(math.degrees(m.move0.angle + q[2] / r), 3), scale=round(m.move0.scale * (1 + float(q[3] / r)), 5),
                        sigma_shift_m=round(math.sqrt(np.trace(adj.cov(i, adj.centre[i])) / 2), 2)))
     path.write_text(json.dumps(dict(
         crs=crs, note="a, b: position of one point in the two models after their GPS fit, before any shift. New position of a point x of a model: "

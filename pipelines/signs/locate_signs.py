@@ -5,7 +5,7 @@
 SCENE holds `ingest/photos.csv` (GPS per frame) and the COLMAP models `scene/colmap/run/<models>/<k>/txt`
 (`--models`, default `sparse-relax`; models listed as `collapsed` in `models/gps_residual.json` are skipped); RUN is the output folder of detect_classify.py. Each model with at least
 20 frames is georeferenced as render_ground_ortho.py does it (levelled from the cameras, 2D similarity of the
-camera centres to GPS), then moved by its 2D shift from `--shifts` (align_models.py: model name `m<k>`), so the
+camera centres to GPS), then moved by its placement in `--shifts` (align_models.py: shift, or shift + rotation + scale; model name `m<k>`), so the
 points match the aligned mosaic. Method and thresholds: README.md.
 """
 import argparse
@@ -24,6 +24,7 @@ sys.path.insert(0, str(PIPE / "4-ground"))
 sys.path.insert(0, str(PIPE))
 import render_ground_ortho as rgo  # noqa: E402
 from common.crs import resolve_crs  # noqa: E402
+from common.moves import ModelMove  # noqa: E402
 
 
 def same_sign(pc, gcodes):
@@ -67,7 +68,7 @@ CRS = resolve_crs(float(np.median([v[0] for v in ll.values()])), float(np.median
 to_ll = Transformer.from_crs(CRS, "EPSG:4326", always_xy=True)
 to_utm = Transformer.from_crs("EPSG:4326", CRS, always_xy=True)
 gps = {k: to_utm.transform(*v) for k, v in ll.items()}
-shifts = {m["name"]: np.array(m["shift"], float) for m in json.loads(args.shifts.read_text())["models"]} if args.shifts else {}
+moves = {m["name"]: ModelMove.from_entry(m) for m in json.loads(args.shifts.read_text())["models"]} if args.shifts else {}
 
 INV = {  # ERP convention -> pixel angles (lon, lat-from-top) back to a camera ray
     "x-right_y-down_z-forward": lambda lo, la: np.array([math.cos(la) * math.sin(lo), math.sin(la), math.cos(la) * math.cos(lo)]),
@@ -94,15 +95,15 @@ for mdir in sorted((p for p in (PILOT / "scene/colmap/run" / args.models).iterdi
     cen = np.array([level @ images[n][2] for n in names])
     utm = np.array([gps[Path(n).stem.lower()] for n in names])
     s, r2, t2 = rgo.fit_similarity_2d(cen[:, :2], utm)
-    sh = shifts.get(f"m{mdir.name}", np.zeros(2))
+    move = moves.get(f"m{mdir.name}", ModelMove())
     resid = np.linalg.norm(s * cen[:, :2] @ r2.T + t2 - utm, axis=1)
     model_info[mdir.name] = dict(frames=len(names), convention=conv, reproj_px=round(err, 2), scale=round(float(s), 4),
-                                 gps_resid_m_median=round(float(np.median(resid)), 2), shift=sh.tolist(), level=linfo["method"])
+                                 gps_resid_m_median=round(float(np.median(resid)), 2), shift=move.shift.tolist(), level=linfo["method"])
     for n in names:
         rot, _, c, _ = images[n]
         cl = level @ c
-        xy = s * r2 @ cl[:2] + t2 + sh
-        poses[Path(n).stem] = (mdir.name, np.array([xy[0], xy[1], s * cl[2]]), rot, level, s, r2, conv)
+        xy = move(s * r2 @ cl[:2] + t2)
+        poses[Path(n).stem] = (mdir.name, np.array([xy[0], xy[1], move.scale * s * cl[2]]), rot, level, s, move.rot @ r2, conv)
 
 
 def ray(frame, u, v, w, h):

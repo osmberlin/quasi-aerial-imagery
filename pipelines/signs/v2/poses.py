@@ -1,7 +1,7 @@
 """Camera poses of all COLMAP models of a survey in map coordinates, with a small on-disk cache.
 
 A model is levelled and fitted to GPS exactly as locate_signs.py / render_ground_ortho.py do it, then moved by its
-shift of aligned/shifts.json. images.txt is up to 50 MB per model and lies on a slow disk; only the pose lines are
+placement in aligned/shifts.json (shift, or shift + rotation + scale). images.txt is up to 50 MB per model and lies on a slow disk; only the pose lines are
 needed, so they are kept in one .npz per model (key: path, size and mtime of images.txt).
 """
 from __future__ import annotations
@@ -21,6 +21,7 @@ PIPE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [p for p in (str(PIPE / "4-ground"), str(PIPE)) if p not in sys.path]
 import render_ground_ortho as rgo  # noqa: E402
 from common.crs import resolve_crs  # noqa: E402
+from common.moves import ModelMove  # noqa: E402
 
 MIN_IMAGES = 20     # smaller models are not rendered either
 
@@ -32,7 +33,7 @@ class Model:
     frames: list[str]         # file stems
     centres: np.ndarray       # (n, 3) x, y in the CRS (shifted), z relative, metres
     rots: np.ndarray          # (n, 3, 3) camera ray -> map direction
-    shift0: np.ndarray        # shift already in `centres`
+    shift0: np.ndarray        # displacement of the model's middle already in `centres`
     anchored: int             # number of DOP20 marking patches behind shift0
     gps_resid_m: float
     misplaced: list = field(default_factory=list)  # frames left out, see misplaced()
@@ -40,6 +41,7 @@ class Model:
     times: np.ndarray = None  # (n,) capture time (s), for telling two passes apart
     links: list = field(default_factory=list)  # overlap links of align_models.py: (other name, s_self - s_other, score)
     index: dict = field(default_factory=dict)
+    move0: ModelMove = None   # placement already in `centres` and `rots`; default: shift0 only
 
     @property
     def key(self) -> str:
@@ -47,6 +49,8 @@ class Model:
 
     def __post_init__(self):
         self.index = {f: i for i, f in enumerate(self.frames)}
+        if self.move0 is None:
+            self.move0 = ModelMove(self.shift0)
 
 
 def erp_dirs(conv: str, uv: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -181,17 +185,20 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
             continue
         r3 = np.eye(3); r3[:2, :2] = r2
         m = info.get(f"m{mdir.name}", {})
-        shift = np.array(m.get("shift", [0.0, 0.0]), float)
+        move = ModelMove.from_entry(m)
         stems = [Path(names[i]).stem for i in use]
         tm = np.array([times[f.lower()] for f in stems])
         ok = ~misplaced(xy, utm, tm, stems)
         if ok.sum() < MIN_IMAGES // 2:
             continue
-        out.append(Model(section, f"m{mdir.name}", [f for f, k in zip(stems, ok) if k], np.column_stack([xy + shift, s * cl[:, 2]])[ok],
+        shift = move.shift if move.rigid else (move(xy[ok]) - xy[ok]).mean(0)
+        r3[:2, :2] = move.rot @ r2
+        out.append(Model(section, f"m{mdir.name}", [f for f, k in zip(stems, ok) if k],
+                         np.column_stack([move(xy), move.scale * s * cl[:, 2]])[ok],
                          np.array([r3 @ level @ rots[i].T for i in use])[ok], shift, int(m.get("anchored_by", 0)), resid,
-                         [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok]))
+                         [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok], move0=move))
         conv_of[f"m{mdir.name}"] = conv
-    # overlap links of align_models.py: s_a - s_b = d, kept as ties between the models without any shift
+    # overlap links of align_models.py: raw_b - raw_a = d for one point, kept as ties between the models before any placement
     by = {m.name: m for m in out}
     for l in sj.get("links", []):
         if l["a"] in by and l["b"] in by:

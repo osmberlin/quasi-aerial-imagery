@@ -132,15 +132,15 @@ def link_ties(models):
             b = ix[f"{m.section}/{other}"]
             dist, _ = cKDTree(models[b].centres[:, :2]).query(m.centres[:, :2])
             at = m.centres[dist <= dist.min() + 5.0, :2].mean(0)
-            # s_a - s_b = d for raw positions, so raw_b - raw_a = d; with the present shifts inside: + shift_b - shift_a
-            out.append(dict(kind="overlap", a=a, b=b, pa=at, pb=at + d + models[b].shift0 - m.shift0, sd=SIGMA_LINK / max(score, 0.3) * 0.5, n=1))
+            # s_a - s_b = d for raw positions, so raw_b - raw_a = d
+            out.append(dict(kind="overlap", a=a, b=b, pa=at, pb=models[b].move0(m.move0.inverse(at) + d), sd=SIGMA_LINK / max(score, 0.3) * 0.5, n=1))
     return out
 
 
 def solve_shifts(models, ties, expected, rounds=12, similarity=True):
     """Adjust all models together, robustly. Unknowns: shift, rotation, scale of every model and the GPS offset g common
     to all. Observations: ties (both models put the point at one place), anchored models (no shift +- SIGMA_ANCHORED),
-    the GPS fit of every model (shift0 + shift = g; rotation and scale 0; each +- SIGMA_GPS), g = expected."""
+    the GPS fit of every model (shift0 + shift = g; rotation and scale 0 including those already in the positions; each +- SIGMA_GPS), g = expected."""
     adj = Adjustment(models, similarity)
     M = adj.n
     A, b, sd, robust = [], [], [], []
@@ -157,7 +157,8 @@ def solve_shifts(models, ties, expected, rounds=12, similarity=True):
         if m.anchored >= 3:
             add([(4 * i, I)], np.zeros(2), SIGMA_ANCHORED, True)
         add([(4 * i, I), (4 * M, -I)], -m.shift0, SIGMA_GPS, True)
-        add([(4 * i + 2, I)], np.zeros(2), SIGMA_GPS if similarity else 1e-4, False)
+        already = np.array([m.move0.angle, m.move0.scale - 1]) * adj.radius[i]
+        add([(4 * i + 2, I)], -already if similarity else np.zeros(2), SIGMA_GPS if similarity else 1e-4, False)
     add([(4 * M, I)], np.asarray(expected, float), SIGMA_COMMON, False)
     A, b, sd, robust = np.array(A), np.array(b), np.array(sd), np.array(robust)
     w = np.ones(len(A))
