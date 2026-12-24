@@ -1,7 +1,7 @@
-"""The COLMAP models of a section that are worth rendering. Usage: usable_models.py <section dir> [--min-images 20] [--limit 10].
+"""The COLMAP models of a section that are worth rendering. Usage: usable_models.py <section dir> [--min-images 20] [--limit 4].
 
 Usable: at least --min-images images and a median distance of at most --limit metres between the camera centres
-(after a similarity fit) and their GPS positions; a collapsed model has a larger one (R-194).
+(after a similarity fit) and their GPS positions; a collapsed or falsely joined model has a larger one (R-194, R-267).
 Prints "<model id> <images>" per usable model. Writes txt/ into every model of that size,
 <section>/models/gps_residual.json and <section>/posed-frames.txt (the frame names of the usable models).
 """
@@ -56,7 +56,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("section", type=Path)
     ap.add_argument("--min-images", type=int, default=20)
-    ap.add_argument("--limit", type=float, default=10.0)
+    ap.add_argument("--limit", type=float, default=4.0)
     args = ap.parse_args()
     run = args.section / "scene/colmap/run"
     prior = gps_priors(run / "database.db")

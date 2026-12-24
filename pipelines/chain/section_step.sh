@@ -71,7 +71,8 @@ poses)
   MAX_RSS_MB=6000 MIN_FREE_GB=8 $N $G $RUN/mapper colmap pose_prior_mapper --database_path $RUN/database.db --image_path $FR --output_path $RUN/sparse \
     --Mapper.num_threads $THREADS --Mapper.ba_refine_focal_length 0 --Mapper.ba_refine_extra_params 0 \
     --overwrite_priors_covariance 1 --prior_position_std_x 1 --prior_position_std_y 1 --prior_position_std_z 200 \
-    --Mapper.init_min_num_inliers 50 --Mapper.abs_pose_min_num_inliers 15 --Mapper.abs_pose_min_inlier_ratio 0.15 --Mapper.min_model_size 5 ;;
+    --Mapper.init_min_num_inliers 25 --Mapper.init_min_tri_angle 5 --Mapper.init_max_forward_motion 1.0 \
+    --Mapper.abs_pose_min_num_inliers 7 --Mapper.abs_pose_min_inlier_ratio 0.05 --Mapper.max_reg_trials 10 --Mapper.min_model_size 5 ;;
 labels)
   # only frames that a usable model needs: 65 % of the photos in the first 21 sections
   $PY -I $HERE/usable_models.py $W > $W/usable-models.txt
