@@ -21,6 +21,7 @@
 #      RENDER_MASK_DIR (per-frame ERP masks DIR/<frame file name>.png, white = usable, see render_ground_ortho.py
 #      --mask-dir; a frame without its file uses the scene's colmap/helmet_mask.png, if there is one),
 #      PYTHON (default pipelines/.venv/bin/python), SEGMENT_PYTHON (default 2-masks/segment/.venv/bin/python),
+#      GPS_CACHE (file that keeps the EXIF positions of the frames, default <out>/gps.json),
 #      MAX_RSS_MB (3500), MIN_FREE_GB (6), MAX_SWAP_GROWTH_MB (2500): watchdog limits per render tile.
 case "${1:-}" in -h|--help|"") sed -n '2,/^case /p' $0 | sed '$d' | sed 's/^# \{0,1\}//'; exit 0;; esac
 set -eu
@@ -30,6 +31,7 @@ ROUNDS=${ROUNDS:-2}; TILE_M=${TILE_M:-50}; TILE_MARGIN=${TILE_MARGIN:-2}; JOBS=$
 [ -n "${TILES:-}" ] && { echo "TILES was replaced by TILE_M (square tiles, metres)" >&2; exit 2; }
 GV=(MAX_RSS_MB=${MAX_RSS_MB:-3500} MIN_FREE_GB=${MIN_FREE_GB:-6} MAX_SWAP_GROWTH_MB=${MAX_SWAP_GROWTH_MB:-2500})
 mkdir -p $OUT
+export GPS_CACHE=${GPS_CACHE:-$OUT/gps.json}
 LOG=$OUT/scene_ground.log
 say() { echo "=== $(date '+%F %T') $*" | tee -a $LOG; }
 MODEL=$SCENE/colmap/run/sparse/0
@@ -45,10 +47,12 @@ BASEARGS=(--model $MODEL --images $FRAMES --camera-height $HEIGHT)
 
 # 1. labels
 LABELS=${LABELS:-$OUT/labels}; LABELS=${LABELS:A}
-NFR=$(ls $FRAMES/*.(jpg|JPG|jpeg) | wc -l | tr -d ' ')
-if [ ! -f $LABELS/labels.json ] || [ $(ls $LABELS/*.png 2>/dev/null | wc -l | tr -d ' ') -lt $NFR ]; then
-  say "segmentation of $NFR frames"
-  env $GV MAX_RSS_MB=7000 $G $OUT/run-seg ${SEGMENT_PYTHON:-$HERE/2-masks/segment/.venv/bin/python} $HERE/2-masks/segment/segment_frames.py $FRAMES $LABELS > /dev/null
+# only the frames of this model are needed; frames that have a label file are skipped
+awk '!/^#/ {if (k++ % 2 == 0) print $10}' $MODEL/txt/images.txt | sort -u > $OUT/frames.txt
+NMISS=0; while read -r f; do [ -f $LABELS/${f:r}.png ] || (( NMISS += 1 )); done < $OUT/frames.txt
+if [ ! -f $LABELS/labels.json ] || (( NMISS )); then
+  say "segmentation of $NMISS of $(wc -l < $OUT/frames.txt | tr -d ' ') frames"
+  env $GV MAX_RSS_MB=7000 $G $OUT/run-seg ${SEGMENT_PYTHON:-$HERE/2-masks/segment/.venv/bin/python} $HERE/2-masks/segment/segment_frames.py $FRAMES $LABELS --names-file $OUT/frames.txt
 fi
 
 EXTOUT=$($P $R "${BASEARGS[@]}" --output $OUT/unused.tif --print-extent --print-tiles $TILE_M)
@@ -56,19 +60,28 @@ EXT=($(echo $EXTOUT | grep EXTENT | cut -d' ' -f2-))
 CRS=$(echo $EXTOUT | grep '^CRS ' | cut -d' ' -f2)
 TILEBOX=("${(@f)$(echo $EXTOUT | grep '^TILE ' | cut -d' ' -f2-)}")
 say "extent ${EXT[*]} ($CRS), ${#TILEBOX} tiles of about $TILE_M m with track"
-render_one() {  # render_one <name> <tile number> <args...>; a tile with its .json is finished and kept
-  local name=$1 t=$2; shift 2
-  local tile=$OUT/tiles-$name/$t extra=()
-  [ -n "${ALSO_TWOBAND:-}" ] && extra=(--twoband-output $tile.twoband.tif)
-  [ -f $tile.json ] && return 0
-  env $GV $G $OUT/run-$name-$t $P $R "${BASEARGS[@]}" "$@" "${extra[@]}" --bbox ${=TILEBOX[$t]} --margin $TILE_MARGIN --output $tile.tif > /dev/null
+write_lanes() {  # write_lanes <name> <args...>: one batch file per lane with its share of neighbouring tiles
+  local name=$1; shift
+  print -l -- "${TILEBOX[@]}" | $P -c '
+import json, sys
+name, out, lanes, margin, twoband, args = sys.argv[1], sys.argv[2], int(sys.argv[3]), sys.argv[4], sys.argv[5], sys.argv[6:]
+boxes = [l.split() for l in sys.stdin if l.strip()]
+for j in range(lanes):
+    batch = []
+    for t in range(len(boxes) * j // lanes, len(boxes) * (j + 1) // lanes):
+        tile = f"{out}/tiles-{name}/{t + 1}"
+        extra = ["--twoband-output", tile + ".twoband.tif"] if twoband else []
+        batch.append([*args, *extra, "--bbox", *boxes[t], "--margin", margin, "--output", tile + ".tif"])
+    json.dump(batch, open(f"{out}/tiles-{name}/lane{j + 1}.batch", "w"))
+' $name $OUT $JOBS $TILE_MARGIN "${ALSO_TWOBAND:-}" "${BASEARGS[@]}" "$@"
 }
 render_tiled() {  # render_tiled <name> <args...>: every tile (JOBS lanes side by side), then merge; ALSO_TWOBAND=<name2> also merges the two-band blend
   local name=$1; shift
   [ -f $OUT/$name.tif ] && { [ -z "${ALSO_TWOBAND:-}" ] || [ -f $OUT/$ALSO_TWOBAND.tif ]; } && { say "$name exists"; return 0; }
-  local lanes=() j k p fail=0
-  for ((j=1; j<=JOBS; j++)); do
-    ( for ((k=j; k<=${#TILEBOX}; k+=JOBS)); do render_one $name $k "$@" || exit 1; done ) &
+  local lanes=() j p fail=0
+  mkdir -p $OUT/tiles-$name; write_lanes $name "$@"
+  for ((j=1; j<=JOBS; j++)); do  # one process per lane renders its tiles; a tile with its .json is finished and kept
+    env $GV $G $OUT/run-$name-$j $P $R --batch $OUT/tiles-$name/lane$j.batch &
     lanes+=($!)
   done
   for p in $lanes; do wait $p || fail=1; done
@@ -78,37 +91,57 @@ render_tiled() {  # render_tiled <name> <args...>: every tile (JOBS lanes side b
   say "$name done"
 }
 
-# 2. base mosaic with labels (no exclusion)
-say "base"
-render_tiled base --labels $LABELS --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
-
-# 3. co-registration
+# 2.-4. Every frame is decoded once per set of frame offsets and stored as a patch on the ground grid (patches-*, about
+# 1.6 MB per frame at 5 cm, removed when used); tiles and co-registration read the patches.
 EX=(--labels $LABELS --exclude-groups vehicle person)
-if [ ! -f $OUT/offsets.json ]; then
-  echo '{}' > $OUT/offsets.tmp.json; OFF=()
-  for ((k=1; k<=ROUNDS; k++)); do
-    say "co-registration round $k"
-    rm -rf $OUT/patches
-    env $GV $G $OUT/run-export$k $P $R "${BASEARGS[@]}" "${EX[@]}" "${OFF[@]}" --export-patches $OUT/patches --output $OUT/unused.tif > /dev/null
-    env $GV $G $OUT/run-coreg$k $P $HERE/4-ground/coregister_frames.py $OUT/patches $OUT/offsets_delta$k.json > /dev/null
-    $P - $OUT/offsets.tmp.json $OUT/offsets_delta$k.json <<'PYEOF'
+export_patches() {  # export_patches <folder> <args...>: JOBS parts of the frames side by side
+  local dir=$1 pids=() j p fail=0; shift
+  rm -rf $dir
+  for ((j=1; j<=JOBS; j++)); do
+    env $GV $G $OUT/run-${dir:t}-$j $P $R "${BASEARGS[@]}" "${EX[@]}" "$@" --export-patches $dir --export-part $j/$JOBS --output $OUT/unused.tif &
+    pids+=($!)
+  done
+  for p in $pids; do wait $p || fail=1; done
+  [ $fail = 0 ] || { say "patch export failed (see $OUT/run-${dir:t}-*/)"; return 1; }
+}
+coregister() {  # coregister <round> <patches>
+  env $GV $G $OUT/run-coreg$1 $P $HERE/4-ground/coregister_frames.py --jobs $JOBS $2 $OUT/offsets_delta$1.json
+  $P - $OUT/offsets.tmp.json $OUT/offsets_delta$1.json <<'PYEOF'
 import json, sys
 tot = json.load(open(sys.argv[1])); d = json.load(open(sys.argv[2]))
 json.dump({k: [round(tot.get(k, [0, 0])[0] + v[0], 4), round(tot.get(k, [0, 0])[1] + v[1], 4)] for k, v in d.items()}, open(sys.argv[1], "w"))
 PYEOF
-    OFF=(--frame-offsets $OUT/offsets.tmp.json)
-    rm -rf $OUT/patches
+}
+
+if [ ! -f $OUT/base.tif ] || [ ! -f $OUT/offsets.json ]; then
+  say "patches without offsets"
+  export_patches $OUT/patches-0
+fi
+say "base"
+render_tiled base --patches $OUT/patches-0 --labels $LABELS --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
+
+if [ ! -f $OUT/offsets.json ]; then
+  echo '{}' > $OUT/offsets.tmp.json
+  for ((k=1; k<=ROUNDS; k++)); do
+    say "co-registration round $k"
+    (( k == 1 )) || export_patches $OUT/patches-$((k-1)) --frame-offsets $OUT/offsets.tmp.json
+    coregister $k $OUT/patches-$((k-1))
+    (( k == 1 )) || rm -rf $OUT/patches-$((k-1))
   done
   mv $OUT/offsets.tmp.json $OUT/offsets.json
 fi
-OFF=(--frame-offsets $OUT/offsets.json)
+rm -rf $OUT/patches-0
 
-# 4. ground without cars
+if [ ! -f $OUT/ground_nearest.tif ] || [ ! -f $OUT/ground_twoband.tif ]; then
+  say "patches with offsets"
+  export_patches $OUT/patches-final --frame-offsets $OUT/offsets.json
+fi
 say "ground nearest and two-band"
-ALSO_TWOBAND=ground_twoband render_tiled ground_nearest "${EX[@]}" "${OFF[@]}" --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
+ALSO_TWOBAND=ground_twoband render_tiled ground_nearest --patches $OUT/patches-final "${EX[@]}" --frame-offsets $OUT/offsets.json --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
+rm -rf $OUT/patches-final
 
 # 5. car layer
-[ -f $OUT/cars.tif ] || $P $HERE/4-ground/car_layer.py $OUT/base.labels.tif --colour $OUT/base.tif --output $OUT/cars > /dev/null
+[ -f $OUT/cars.geojson ] || $P $HERE/4-ground/car_layer.py $OUT/base.labels.tif --colour $OUT/base.tif --output $OUT/cars > /dev/null
 
 # 6. reference
 REF=${REFERENCE_DIR:-$OUT/reference}

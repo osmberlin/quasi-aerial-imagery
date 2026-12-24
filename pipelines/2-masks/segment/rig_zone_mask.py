@@ -168,7 +168,7 @@ def main() -> int:
         lab = upscale_labels(cv2.imread(str(lp), cv2.IMREAD_GRAYSCALE), static.shape)
         added = rig_additions(lab, static, zone, args.classes, GROUND_CLASSES, args.buffer_px, args.close_px, args.touch_px, args.max_component_px)
         final = np.where(static | added, 0, 255).astype(np.uint8)
-        cv2.imwrite(str(args.out / f"{p.name}.png"), final)
+        cv2.imwrite(str(args.out / f"{p.name}.png"), final, [cv2.IMWRITE_PNG_BILEVEL, 1])  # 1 bit per pixel: the renderer reads it twice as fast
         if args.sky_out:
             sky = sky_mask(lab, args.sky_buffer_px)
             cv2.imwrite(str(args.sky_out / f"{p.name}.png"), sky if args.sky_only else np.minimum(sky, final))

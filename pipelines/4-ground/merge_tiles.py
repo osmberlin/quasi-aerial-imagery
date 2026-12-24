@@ -19,11 +19,13 @@ def main() -> int:
     ap.add_argument("output", type=Path)
     ap.add_argument("tiles", type=Path, nargs="+")
     args = ap.parse_args()
-    for suffix, nodata in ((".tif", None), (".source.tif", -1), (".labels.tif", 0)):
+    # each file is written under a temporary name; the ortho comes last, so when it exists the set is complete
+    for suffix, nodata in ((".source.tif", -1), (".labels.tif", 0), (".tif", None)):
         paths = [t.with_suffix(suffix) if suffix != ".tif" else t for t in args.tiles]
         if not all(p.exists() for p in paths):
             continue
-        out = args.output if suffix == ".tif" else args.output.with_suffix(suffix)
+        final = args.output if suffix == ".tif" else args.output.with_suffix(suffix)
+        out = final.with_name(f"part-{final.name}")
         with rasterio.open(paths[0]) as first:
             tags, big = first.tags(), first.width * first.height * len(paths) > 200_000_000
         if not big:
@@ -46,7 +48,8 @@ def main() -> int:
         if tags:
             with rasterio.open(out, "r+") as dst:
                 dst.update_tags(**tags)
-        print(out)
+        out.replace(final)
+        print(final)
     return 0
 
 

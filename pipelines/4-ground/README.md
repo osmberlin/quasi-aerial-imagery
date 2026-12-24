@@ -31,6 +31,12 @@ LABELS=<labels> RENDER_MASK_DIR=<per-frame masks> \
   pipelines/scene_ground.sh <scene> <frames> <camera height in m> <out>
 ```
 
+Every frame is decoded once per set of frame offsets: `scene_ground.sh` first exports a small patch per frame on the
+ground grid (`--export-patches`, `--export-part K/N` for several processes; `patches-*`, about 1.6 MB per frame at 5 cm,
+deleted after use), and tiles and co-registration read the patches (`--patches`). The label rules (`--exclude-groups`,
+`--wall-range`) are applied when a patch is read, so one export serves renders with different rules. `--batch FILE` renders
+many tiles in one process. `GPS_CACHE` keeps the EXIF positions of a frame folder.
+
 Renders run in a grid of square tiles of about `TILE_M` metres (50) and are merged; tiles without track are skipped, a tile with its `.json` is kept on a restart, and each tile renders `TILE_MARGIN` metres (2) more than it keeps. `JOBS` tiles run side by side (default 1, 3 gives the same pixels 1.6 times faster on a free 24 GB Mac, R-221). Memory grows with the
 tile area, not with the number of frames: on a 630 x 690 m route, 16 tiles peaked at 8 GB, 40 tiles
 stayed under 7 GB (R-214). Each tile runs under the watchdog with `MAX_RSS_MB` (3500 by default).

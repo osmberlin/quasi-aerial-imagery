@@ -31,7 +31,8 @@ while kill -0 $PID 2>/dev/null; do
     echo "$(date '+%F %T') WATCHDOG KILL" >> "$MON"
     pkill -KILL -P $PID 2>/dev/null; kill -KILL $PID 2>/dev/null; KILLED=1; break
   fi
-  sleep 5
+  # check every 5 s, but return as soon as the command ends (short jobs waited up to 5 s before)
+  for ((i=0; i<25; i++)); do kill -0 $PID 2>/dev/null || break; sleep 0.2; done
 done
 wait $PID 2>/dev/null; RC=$?
 [ $KILLED = 1 ] && RC=99

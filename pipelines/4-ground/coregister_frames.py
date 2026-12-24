@@ -17,12 +17,16 @@ from __future__ import annotations
 
 import argparse
 import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import cv2
 import numpy as np
 from scipy.sparse import lil_matrix
 from scipy.sparse.linalg import lsqr
+
+from render_ground_ortho import read_patch_index
 
 
 def solve_rigid(args, names, index, pairs) -> int:
@@ -85,9 +89,10 @@ def main() -> int:
     ap.add_argument("--rigid", action="store_true",
                     help="per frame a shift plus a small rotation about its camera, from block-wise flow")
     ap.add_argument("--block", type=int, default=40, help="block size in cells for --rigid")
+    ap.add_argument("--jobs", type=int, default=3, help="frame pairs computed side by side")
     args = ap.parse_args()
 
-    index = json.loads((args.patches / "index.json").read_text())
+    index = read_patch_index(args.patches)
     gsd = index["gsd"]
     names = list(index["frames"])
     data = {}
@@ -96,9 +101,13 @@ def main() -> int:
         g = cv2.cvtColor(z["patch"], cv2.COLOR_BGR2GRAY).astype(np.float32)
         hp = g - cv2.GaussianBlur(g, (0, 0), 0.3 / gsd / 3)
         data[n] = (index["frames"][n]["y0"], index["frames"][n]["x0"], hp, z["ok"] & (z["d"] <= args.max_dist * 10))
-    dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
-    pairs = []
-    for a in range(len(names)):
+    local = threading.local()  # one DIS object per thread
+
+    def pairs_of(a):
+        """All usable pairs of frame a with a later frame, in frame order."""
+        if not hasattr(local, "dis"):
+            local.dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
+        dis, pairs = local.dis, []
         ya, xa, ha, oka = data[names[a]]
         for b in range(a + 1, len(names)):
             yb, xb, hb, okb = data[names[b]]
@@ -137,6 +146,10 @@ def main() -> int:
                         north = index["n1"] - (y0 + by + args.block / 2) * gsd
                         obs.append((east, north, fxb * gsd, -fyb * gsd, int(t_.sum())))
             pairs.append((a, b, mx, my, int(tex.sum()), spread, obs))
+        return pairs
+
+    with ThreadPoolExecutor(max(args.jobs, 1)) as pool:  # map keeps the frame order, so the result does not depend on --jobs
+        pairs = [p for part in pool.map(pairs_of, range(len(names))) for p in part]
     n = len(names)
     if args.rigid:
         return solve_rigid(args, names, index, pairs)

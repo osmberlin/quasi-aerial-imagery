@@ -27,9 +27,11 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import sys
 from collections import Counter
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -54,6 +56,7 @@ def quat_to_rot(w: float, x: float, y: float, z: float) -> np.ndarray:
     )
 
 
+@lru_cache(maxsize=1)  # --batch renders many tiles of one model in one process
 def read_model(model_txt: Path):
     """Return {name: (R_cam_from_world, t, centre, observations[(u, v, point_id)])} and points."""
     lines = [l for l in (model_txt / "images.txt").read_text().splitlines() if not l.startswith("#")]
@@ -197,6 +200,28 @@ def level_rotation(images) -> tuple[np.ndarray, dict]:
 
 
 def exif_gps(image_dir: Path) -> dict[str, tuple[float, float]]:
+    """{frame name: (lat, lon)} from EXIF. With env GPS_CACHE=<file.json> the exiftool answer is kept there and
+    reused as long as the folder holds the same files (size and time); reading 1,667 frames takes 7.6 s."""
+    cache = Path(os.environ["GPS_CACHE"]) if os.environ.get("GPS_CACHE") else None
+    if cache is None:
+        return _exif_gps(image_dir)
+    stamp = sorted([f.name, f.stat().st_size, int(f.stat().st_mtime)] for f in os.scandir(image_dir) if f.is_file())
+    if cache.exists():
+        try:
+            d = json.loads(cache.read_text())
+            if d["files"] == stamp:
+                return {k: tuple(v) for k, v in d["gps"].items()}
+        except (ValueError, KeyError):
+            pass  # unreadable cache: build it again
+    gps = _exif_gps(image_dir)
+    tmp = cache.with_name(f".{cache.name}.{os.getpid()}")
+    tmp.write_text(json.dumps({"files": stamp, "gps": gps}))
+    tmp.replace(cache)
+    return gps
+
+
+@lru_cache(maxsize=1)
+def _exif_gps(image_dir: Path) -> dict[str, tuple[float, float]]:
     out = subprocess.check_output(["exiftool", "-j", "-n", "-GPSLatitude", "-GPSLongitude", str(image_dir)])
     return {
         Path(e["SourceFile"]).name: (e["GPSLatitude"], e["GPSLongitude"])
@@ -496,6 +521,19 @@ def write_disagreement(output: Path, colour, dist, seen, texture, in_strip, crs,
     }
 
 
+def read_patch_index(folder: Path) -> dict:
+    """The index of an --export-patches folder; parts (--export-part) are joined in frame order."""
+    if (folder / "index.json").exists():
+        return json.loads((folder / "index.json").read_text())
+    files = sorted(folder.glob("index-*of*.json"))
+    if not files or len(files) != int(files[0].stem.split("of")[1]):
+        sys.exit(f"{folder}: export incomplete ({len(files)} index parts)")
+    index = json.loads(files[0].read_text())
+    for f in files[1:]:
+        index["frames"] |= json.loads(f.read_text())["frames"]
+    return index
+
+
 def parse_dem_shift(text: str):
     """--dem-shift value: 'auto', 'none' or 'DX,DY' (metres) -> 'auto' | 'none' | (dx, dy)."""
     if text in ("auto", "none"):
@@ -507,7 +545,7 @@ def parse_dem_shift(text: str):
     return (dx, dy)
 
 
-def main() -> int:
+def render(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--model", type=Path, required=True, help="COLMAP model directory containing txt/")
     ap.add_argument("--images", type=Path, required=True)
@@ -588,12 +626,17 @@ def main() -> int:
     ap.add_argument("--margin", type=float, default=0.0, metavar="METRES",
                     help="with --bbox: also render this much around the window but write only the window, so blurs "
                          "and local gains at the window edge see the same frames as in a render of the whole scene")
+    ap.add_argument("--export-part", metavar="K/N", default="1/1",
+                    help="with --export-patches: only the K-th of N equal parts of the frames (parts can run side by side)")
+    ap.add_argument("--patches", type=Path,
+                    help="read the frame patches of an earlier --export-patches run over the whole scene (same model, frame "
+                         "offsets, GSD and masks) instead of decoding the frames again; label rules may differ")
     ap.add_argument("--patch-cache-mb", type=float, default=1500,
                     help="keep frame patches in memory between the passes of one render up to this size (0 = decode every pass)")
     ap.add_argument("--crs", help="scene CRS, e.g. EPSG:25832 (default: env ORTHO_CRS, else the UTM zone at the median GPS position)")
     ap.add_argument("--no-gps", action="store_true",
                     help="frames have no GPS: scale from camera height, output in local metres without CRS")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     if args.margin and (args.raise_groups or args.line_tiles > 0):
         sys.exit("--margin changes the render grid, which --raise-from and --line-labels must match; render without it")
     if args.level == "dem" and not args.ground_dem:
@@ -608,6 +651,8 @@ def main() -> int:
         sys.exit("--level dem changes the levelling, which --ground-model (built with another levelling) and "
                  "--ground-surface (fitted through the track) do not follow; refusing")
 
+    if args.patches and (args.ground_model or args.raise_groups or args.ground_surface != "per-camera" or args.ground_dem):
+        sys.exit("--patches holds colours for the per-camera ground; use the same ground options without it")
     images, points = read_model(args.model / "txt")
     cam_line = [l for l in (args.model / "txt" / "cameras.txt").read_text().splitlines() if not l.startswith("#")][0].split()
     if cam_line[1] != "EQUIRECTANGULAR":
@@ -871,16 +916,20 @@ def main() -> int:
     # Patches are kept between the passes of one render (gain reference, gains, blend, labels), up to
     # --patch-cache-mb, so each frame is decoded and projected once.
     patch_cache: dict[int, tuple] = {}
+    part, parts = map(int, args.export_part.split("/"))
+    first, last = len(names) * (part - 1) // parts, len(names) * part // parts  # all frames unless --export-part is used
     cache_bytes = [0]
 
     def frame_patches():
         """Yield (index, window, patch, valid, distance) per frame: the frame's pixels on the ground grid."""
         for i, name in enumerate(names):
+            if not first <= i < last:
+                continue
             if i in patch_cache:
                 win, patch, ok, d_cam, frame_patches.label = patch_cache[i]
                 yield i, win, patch, ok, d_cam
                 continue
-            hit = compute_patch(i, name)
+            hit = load_patch(i, name) if stored is not None else compute_patch(i, name)
             if hit is None:
                 continue
             win, patch, ok, d_cam = hit
@@ -890,6 +939,54 @@ def main() -> int:
                 patch_cache[i] = entry
                 cache_bytes[0] += size
             yield i, win, patch, ok, d_cam
+
+    def label_rules(ok, raw, d_cam):
+        """Apply --exclude-groups and --wall-range to `ok` for the raw label ids of the cells; returns the label groups."""
+        lg = lut[raw]
+        if excluded:
+            ok &= ~np.isin(lg, excluded).ravel()
+        if ground_lut is not None:
+            ok &= ground_lut[raw].ravel() | (d_cam <= args.wall_range)
+        return lg
+
+    stored = None
+    if args.patches:
+        stored = read_patch_index(args.patches)
+        if abs(stored["gsd"] - args.gsd) > 1e-9 or stored["offsets"] != (json.loads(args.frame_offsets.read_text()) if args.frame_offsets else {}):
+            sys.exit(f"{args.patches} was exported with another --gsd or --frame-offsets")
+        # position of this grid in the grid of the export; both lie on the same pixel lattice
+        shift_x, shift_y = (e0 - stored["e0"]) / args.gsd, (stored["n1"] - n1) / args.gsd
+        if max(abs(shift_x - round(shift_x)), abs(shift_y - round(shift_y))) > 0.01:
+            sys.exit(f"{args.patches} lies on another pixel grid")
+        shift_x, shift_y = round(shift_x), round(shift_y)
+
+    def load_patch(i, name):
+        """compute_patch from the exported file: the part of the patch inside this grid."""
+        entry = stored["frames"].get(name)
+        if entry is None:
+            return None
+        py, px = entry["y0"] - shift_y, entry["x0"] - shift_x
+        y0, y1, x0, x1 = max(py, 0), min(py + entry["h"], h_px), max(px, 0), min(px + entry["w"], w_px)
+        if x0 >= x1 or y0 >= y1:
+            return None
+        part = (slice(y0 - py, y1 - py), slice(x0 - px, x1 - px))
+        with np.load(args.patches / f"{Path(name).stem}.npz") as z:
+            ok = z["ok_all"][part].ravel()
+            if not ok.any():
+                return None
+            patch = np.ascontiguousarray(z["patch"][part])
+            raw = z["raw"][part] if "raw" in z else None
+        flat = cell_xy(y0, y1, x0, x1)
+        d_cam = np.hypot(flat[:, 0] - cam_utm[i, 0], flat[:, 1] - cam_utm[i, 1])
+        mask_sources[name] = entry["mask"]
+        frame_patches.label = None
+        if lut is not None:
+            if raw is None:
+                missing_labels.append(name)
+            else:
+                frame_patches.label = label_rules(ok, raw, d_cam)
+        shape = (y1 - y0, x1 - x0)
+        return (slice(y0, y1), slice(x0, x1)), patch, ok.reshape(shape), d_cam.reshape(shape).astype(np.float32)
 
     def compute_patch(i, name):
         """The frame's pixels on the ground grid: (window, patch, valid, distance), or None if it shows none of them."""
@@ -950,6 +1047,7 @@ def main() -> int:
             if fmask is not None:
                 ok &= cv2.remap(fmask, mu, mv, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP).ravel() > 127
         frame_patches.label = None
+        frame_patches.raw, frame_patches.ok_all = None, ok.reshape(shape).copy()  # for --export-patches
         if lut is not None:
             lpath = args.labels / (Path(name).stem + ".png")
             if not lpath.exists():
@@ -958,12 +1056,8 @@ def main() -> int:
                 lab = cv2.imread(str(lpath), cv2.IMREAD_GRAYSCALE)
                 sx, sy = lab.shape[1] / width, lab.shape[0] / height
                 raw = cv2.remap(lab, mu * sx, mv * sy, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP)
-                lg = lut[raw]
-                frame_patches.label = lg
-                if excluded:
-                    ok &= ~np.isin(lg, excluded).ravel()
-                if ground_lut is not None:
-                    ok &= ground_lut[raw].ravel() | (d_cam <= args.wall_range)
+                frame_patches.raw = raw
+                frame_patches.label = label_rules(ok, raw, d_cam)
         ok = ok.reshape(shape)
         return (slice(y0, y1), slice(x0, x1)), patch, ok, d_cam.reshape(shape).astype(np.float32)
 
@@ -1140,13 +1234,18 @@ def main() -> int:
 
     if args.export_patches:
         args.export_patches.mkdir(parents=True, exist_ok=True)
-        index = {"gsd": args.gsd, "e0": e0, "n1": n1, "w": w_px, "h": h_px, "frames": {}}
+        index = {"gsd": args.gsd, "e0": e0, "n1": n1, "w": w_px, "h": h_px, "frames": {},
+                 "offsets": json.loads(args.frame_offsets.read_text()) if args.frame_offsets else {}}
+        save = np.savez if args.gsd >= 0.04 else np.savez_compressed  # coarse patches are small: 1.6 MB per frame
         for i, win, patch, ok, d_cam in frame_patches():
             name = names[i]
-            np.savez_compressed(args.export_patches / f"{Path(name).stem}.npz", patch=patch, ok=ok,
-                                d=np.clip(d_cam * 10, 0, 255).astype(np.uint8))
-            index["frames"][name] = {"y0": win[0].start, "x0": win[1].start, "cam": [float(v) for v in cam_utm[i]]}
-        (args.export_patches / "index.json").write_text(json.dumps(index))
+            # ok: usable under the label rules of this run; ok_all and raw (label ids) let --patches apply other rules
+            extra = {} if frame_patches.raw is None else {"raw": frame_patches.raw}
+            save(args.export_patches / f"{Path(name).stem}.npz", patch=patch, ok=ok, ok_all=frame_patches.ok_all,
+                 d=np.clip(d_cam * 10, 0, 255).astype(np.uint8), **extra)
+            index["frames"][name] = {"y0": win[0].start, "x0": win[1].start, "h": ok.shape[0], "w": ok.shape[1],
+                                     "cam": [float(v) for v in cam_utm[i]], "mask": mask_sources.get(name, "none")}
+        (args.export_patches / ("index.json" if parts == 1 else f"index-{part:03d}of{parts:03d}.json")).write_text(json.dumps(index))
         print(f"exported {len(index['frames'])} patches")
         mask_info()
         return 0
@@ -1285,6 +1384,25 @@ def main() -> int:
     }
     args.output.with_suffix(".json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))
+    return 0
+
+
+def main() -> int:
+    """One render from the command line, or with `--batch FILE` many in one process.
+
+    FILE is a JSON list of argument lists. A render whose report (.json next to --output) exists is skipped.
+    """
+    if sys.argv[1:2] != ["--batch"]:
+        return render()
+    jobs = json.loads(Path(sys.argv[2]).read_text())
+    for k, argv in enumerate(jobs):
+        report = Path(argv[argv.index("--output") + 1]).with_suffix(".json")
+        if report.exists():
+            continue
+        print(f"=== render {k + 1}/{len(jobs)}: {report.stem}", flush=True)
+        rc = render(argv)
+        if rc:
+            return rc
     return 0
 
 
