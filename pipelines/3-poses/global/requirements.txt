@@ -1,0 +1,7 @@
+# Environment of global_poses.py. pycolmap must have the version of the colmap that made the database (4.2.1).
+# uv venv --python 3.12 pipelines/3-poses/global/.venv && uv pip install --python pipelines/3-poses/global/.venv/bin/python -r pipelines/3-poses/global/requirements.txt
+numpy==2.5.5
+pycolmap==4.2.1
+pyproj==3.8.0
+scipy==1.18.1
+pytest==9.2.0

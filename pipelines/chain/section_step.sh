@@ -21,10 +21,10 @@ HERE=${0:A:h}; PL=${HERE:h}; REPO=${PL:h}
 CAMERA_HEIGHT=1.95; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6"; DOP_ARGS="--margin 20 --max-pixels 200000000"
 source $CONFIG
 export ORTHO_CRS=$CRS
-PY=$PL/.venv/bin/python; SEG=$PL/2-masks/segment/.venv/bin/python; G=$PL/common/guarded_run.sh
+PY=$PL/.venv/bin/python; GLOBAL=$PL/3-poses/global/.venv/bin/python; SEG=$PL/2-masks/segment/.venv/bin/python; G=$PL/common/guarded_run.sh
 THREADS=${THREADS:-3}; JOBS=${JOBS:-1}; NICE=${NICE:-10}; N=(nice -n $NICE)
 W=$DS/sections/$SEC; FR=$W/ingest/frames; SC=$W/scene; RUN=$SC/colmap/run
-miss=(); for x in $PY $SEG $PL/signs/.venv/bin/python $MASK $TABLE $SOURCE $ARCH; do [ -e $x ] || miss+=($x); done
+miss=(); for x in $PY $SEG $GLOBAL $PL/signs/.venv/bin/python $MASK $TABLE $SOURCE $ARCH; do [ -e $x ] || miss+=($x); done
 for x in colmap exiftool sqlite3 rsync; do whence -p $x > /dev/null || miss+=($x); done
 (( ${#miss} )) && { print -r -- "missing: $miss"; exit 78; }
 mkdir -p $W
@@ -66,13 +66,8 @@ poses)
     --FeatureMatching.num_threads $THREADS --SpatialMatching.max_distance 45 --SpatialMatching.max_num_neighbors 60; touch $RUN/.matches_done; }
   # EXIF can give priors in two coordinate systems; keep the common one
   sqlite3 $RUN/database.db "delete from pose_priors where (select count(distinct coordinate_system) from pose_priors)=2 and coordinate_system=(select coordinate_system from pose_priors group by 1 order by count(*) asc limit 1);"
-  rm -rf $RUN/sparse; mkdir -p $RUN/sparse
   [ -d $W/models ] && mv $W/models $W/models.before-$(date +%Y%m%d-%H%M%S)  # renders of an earlier reconstruction
-  MAX_RSS_MB=6000 MIN_FREE_GB=8 $N $G $RUN/mapper colmap pose_prior_mapper --database_path $RUN/database.db --image_path $FR --output_path $RUN/sparse \
-    --Mapper.num_threads $THREADS --Mapper.ba_refine_focal_length 0 --Mapper.ba_refine_extra_params 0 \
-    --overwrite_priors_covariance 1 --prior_position_std_x 1 --prior_position_std_y 1 --prior_position_std_z 200 \
-    --Mapper.init_min_num_inliers 25 --Mapper.init_min_tri_angle 5 --Mapper.init_max_forward_motion 1.0 \
-    --Mapper.abs_pose_min_num_inliers 7 --Mapper.abs_pose_min_inlier_ratio 0.05 --Mapper.max_reg_trials 10 --Mapper.min_model_size 5 ;;
+  MAX_RSS_MB=6000 MIN_FREE_GB=8 $N $G $RUN/mapper $GLOBAL $PL/3-poses/global/global_poses.py $RUN/database.db $RUN/sparse --overwrite --threads $THREADS ;;
 labels)
   # only frames that a usable model needs: 65 % of the photos in the first 21 sections
   $PY -I $HERE/usable_models.py $W > $W/usable-models.txt

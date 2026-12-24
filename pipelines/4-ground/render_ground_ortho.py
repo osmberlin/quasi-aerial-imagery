@@ -165,14 +165,28 @@ def pick_convention(images, points, width: int, height: int) -> tuple[str, float
     return best
 
 
-def level_rotation(images) -> tuple[np.ndarray, dict]:
+Z_UP_MARKER = "z_up.json"  # a model folder with this file has a true vertical Z axis (written by 3-poses/global)
+
+
+def has_known_up(model: Path) -> bool:
+    """Whether the Z axis of the model in this folder is vertical (marker file Z_UP_MARKER)."""
+    return (model / Z_UP_MARKER).exists()
+
+
+def level_rotation(images, known_up: bool = False) -> tuple[np.ndarray, dict]:
     """Rotation that makes "up" the model Z axis, derived from the cameras themselves.
+
+    `known_up` (see has_known_up): the Z axis is vertical already, nothing is derived and the identity is returned.
 
     GPS altitude is too noisy to level a model (it tilted the 238-frame set by 45 degrees). A helmet
     camera stays at constant height, so the camera centres span the ground plane; where the track is
     a single line, the plane is only constrained along the track and the mean camera down-axis
     supplies the rest.
     """
+    if known_up:
+        z = np.array([v[2][2] for v in images.values()])
+        return np.eye(3), {"method": "Z axis of the model", "tilt_removed_deg": 0.0,
+                           "camera_height_spread_std_m": round(float(z.std()), 3)}
     centres = np.array([v[2] for v in images.values()])
     down = np.array([v[0].T @ np.array([0.0, 1.0, 0.0]) for v in images.values()]).mean(0)
     down /= np.linalg.norm(down)
@@ -282,6 +296,20 @@ def fit_similarity_2d(src: np.ndarray, dst: np.ndarray):
     rot = u @ d @ vt
     scale = np.trace(np.diag(sv) @ d) / a.var(0).sum()
     return scale, rot, md - scale * rot @ ms
+
+
+def camera_slopes(xy: np.ndarray, z: np.ndarray, radius: float = 15.0, ridge: float = 1.5) -> np.ndarray:
+    """Slope of the street (dz/dx, dz/dy) at every camera, from the heights of the cameras within `radius` metres.
+
+    A model levelled by its camera plane has no overall slope; one with a true vertical has, and a plain mean of the
+    three nearest camera heights then makes steps between the cameras. `ridge` (metres) pulls the slope towards zero in
+    directions in which the cameras spread (std) by less than that: across a single track the street is taken as level.
+    """
+    out = np.zeros((len(xy), 2))
+    for i, near in enumerate(cKDTree(xy).query_ball_point(xy, radius)):
+        d, h = xy[near] - xy[near].mean(0), z[near] - z[near].mean()
+        out[i] = np.linalg.solve(d.T @ d / len(near) + ridge ** 2 * np.eye(2), d.T @ h / len(near))
+    return out
 
 
 class Dem(NamedTuple):
@@ -582,8 +610,9 @@ def render(argv=None) -> int:
     ap.add_argument("--ground-dem", type=Path,
                     help="GeoTIFF terrain model in the scene CRS (orthometric heights, e.g. IGN LiDAR HD MNT): ground height "
                          "from the DEM, vertical offset from the cameras (DEM at the camera + --camera-height)")
-    ap.add_argument("--level", choices=["auto", "dem"], default="auto",
-                    help="auto: level from the camera-centre plane (flat tracks); dem: after the 2D fit, tilt the model about "
+    ap.add_argument("--level", choices=["auto", "model", "dem"], default="auto",
+                    help="auto: level from the camera-centre plane (flat tracks), or like model if the model folder holds "
+                         f"{Z_UP_MARKER}; model: the Z axis of the model is vertical, the ground follows the slope of the cameras; dem: after the 2D fit, tilt the model about "
                          "horizontal axes until the camera centres match DEM + camera height (sloping tracks; needs --ground-dem)")
     ap.add_argument("--dem-shift", type=parse_dem_shift, default="none", metavar="auto|none|DX,DY",
                     help="horizontal shift (E,N metres) of the track against the DEM: the DEM is sampled at cell + shift. "
@@ -663,7 +692,8 @@ def render(argv=None) -> int:
         sys.exit(f"no ERP convention reproduces the observations (best {conv}: {reproj:.1f} px)")
     print(f"ERP convention {conv}, median reprojection {reproj:.2f} px")
 
-    level, level_info = level_rotation(images)
+    known_up = args.level == "model" or has_known_up(args.model)
+    level, level_info = level_rotation(images, known_up)
     images = {n: (r @ level.T, t, level @ c, o) for n, (r, t, c, o) in images.items()}
     print(f"levelled by {level_info['method']}: removed {level_info['tilt_removed_deg']} deg tilt, "
           f"camera height spread {level_info['camera_height_spread_std_m']} m")
@@ -855,6 +885,7 @@ def render(argv=None) -> int:
 
     tree = cKDTree(cam_utm)
     inv_rot2 = rot2.T / scale
+    slopes = camera_slopes(cam_utm, ground_z) if known_up else None  # model units per metre
     surface = None
     if args.ground_surface != "per-camera":
         cx_, cy_ = centres[:, 0] - centres[:, 0].mean(), centres[:, 1] - centres[:, 1].mean()
@@ -900,7 +931,11 @@ def render(argv=None) -> int:
                     d_track, nearest = tree.query(cell_xy(ya, yb, xa, xb), k=min(3, len(names)))
                     d_track, nearest = d_track.reshape(len(d_track), -1), nearest.reshape(len(nearest), -1)
                     wgt = 1.0 / np.maximum(d_track, 0.05)
-                    gz = (ground_z[nearest] * wgt).sum(1) / wgt.sum(1)
+                    heights = ground_z[nearest]
+                    if slopes is not None:  # height that each camera's own piece of street has at the cell
+                        rel = cell_xy(ya, yb, xa, xb)[:, None] - cam_utm[nearest]
+                        heights = heights + (slopes[nearest] * rel).sum(-1)
+                    gz = (heights * wgt).sum(1) / wgt.sum(1)
                     track_blocks[key] = (d_track[:, 0].reshape(yb - ya, xb - xa), gz.reshape(yb - ya, xb - xa))
                 block_used[key] = i
                 d_b, gz_b = track_blocks[key]

@@ -16,6 +16,12 @@ registered frames is always moved to `0`. `<scene>/scene.log` gets the number of
 frames, points and the mean reprojection error. Feature extraction and matching leave marker files
 (`.features_done`, `.matches_done`), so a rerun with other mapper settings starts at the mapper.
 
+## Large surveys: `global/`
+
+[`global/`](global/README.md) replaces the mapper, not the features and the matching: it solves all rotations and positions at
+once from the photo pairs and GPS. It places more photos and is faster on sections of more than a thousand photos (D-159,
+R-271). [`../chain/`](../chain/README.md) uses it; `run_scene.sh` still uses the mapper. It needs its own environment.
+
 ## Settings (environment)
 
 | Variable | Default | What |

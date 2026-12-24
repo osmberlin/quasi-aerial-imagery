@@ -90,7 +90,7 @@ for mdir in sorted((p for p in (PILOT / "scene/colmap/run" / args.models).iterdi
         continue
     cam = [l.split() for l in (txt / "cameras.txt").read_text().splitlines() if l and not l.startswith("#")][0]
     conv, err = rgo.pick_convention(images, points, int(cam[2]), int(cam[3]))
-    level, linfo = rgo.level_rotation(images)
+    level, linfo = rgo.level_rotation(images, rgo.has_known_up(mdir))
     names = sorted(n for n in images if Path(n).stem.lower() in gps)
     cen = np.array([level @ images[n][2] for n in names])
     utm = np.array([gps[Path(n).stem.lower()] for n in names])

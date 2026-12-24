@@ -250,7 +250,7 @@ def read_cameras(images_txt: Path, gps: dict) -> dict:
             if len(p) >= 10:
                 rot, t = rgo.quat_to_rot(*map(float, p[1:5])), np.array(list(map(float, p[5:8])))
                 images[p[9].strip()] = (rot, t, -rot.T @ t, None)
-    level, _ = rgo.level_rotation(images)
+    level, _ = rgo.level_rotation(images, rgo.has_known_up(images_txt.parent.parent))
     names = [n for n in images if Path(n).stem.lower() in gps]
     if len(names) < 3:
         raise ValueError(f"only {len(names)} photos with GPS")

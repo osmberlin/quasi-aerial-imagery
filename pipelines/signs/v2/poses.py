@@ -174,7 +174,7 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
             continue
         cen = -np.einsum("nji,nj->ni", rots, ts)
         images = {n: (rots[i], ts[i], cen[i], None) for i, n in enumerate(names)}
-        level, _ = rgo.level_rotation(images)
+        level, _ = rgo.level_rotation(images, rgo.has_known_up(mdir))
         use = [i for i, n in enumerate(names) if Path(n).stem.lower() in gps]
         cl = cen[use] @ level.T
         utm = np.array([gps[Path(names[i]).stem.lower()] for i in use])

@@ -22,5 +22,8 @@ The config is a small zsh file with the paths of the survey (see the header of `
 While it runs, `sections/state.json` shows the state, `sections/ALERT.txt` collects everything that needs a person, and the
 files `STOP`, `STOP_NOW` and `DAY` in `sections/` steer it (see `supervise.py --help`).
 
+The `poses` step needs the environment of [`../3-poses/global/`](../3-poses/global/README.md) (D-159). `align` fits a shift,
+rotation and scale per model where enough orthophoto patches match, else a shift (D-158), and the signs follow the same transform.
+
 Order that saves time: the models are checked before the labels step, so frames that end in no usable model are not
 segmented.
