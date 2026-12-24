@@ -18,7 +18,8 @@ Lörrach pilot Brombach, is R-251; the class rule is D-136, merging and groups D
 
 1. **Views.** Each ERP frame is cut into 8 pinhole views (yaw every 45°, pitch 0, 72° field of view,
    1280 px). The detector runs on each view; boxes of class `sign` with confidence ≥ 0.30 are kept and
-   cropped with a 10 % margin. Box centre, top and bottom are stored in ERP pixels.
+   cropped with a 10 % margin. Box centre, top and bottom are stored in ERP pixels. Boxes from 0.10 to 0.30
+   are stored apart (`det_low`) and not used for the layer.
 2. **Two classifiers on every crop.** The Panoramax DE classifier (`classify_de_road_signs`, 134 classes,
    mapped to `DE:` codes by a table) and the GTSIGN-220 ViT (220 classes aligned with the StVO numbers).
    **Class rule (D-136):** the Panoramax class wins when it names a code with confidence ≥ 0.5 and is not
@@ -47,6 +48,22 @@ Each point carries `traffic_sign`, the classifier used, both confidences, `parki
 (`triangulated` or `single-view (size)`), `intersections`, `spread_m`, `height_m` (above ground, assuming a
 1.95 m camera), `group`, `group_size`, `n_frames`, `colmap_model`,
 `best_crop` and the frame names.
+
+## Detection files
+
+`RUN/det/<frame>.json`, one per frame. Files without a `schema` field are from before schema 2 and have no `det_low`
+and no `*_top5`.
+
+| Field | Meaning |
+|---|---|
+| `schema` | 2 |
+| `frame`, `w`, `h`, `view`, `hfov`, `s` | frame name, its size, view size (px) and field of view, seconds spent |
+| `det` | boxes with confidence ≥ 0.30, each with a crop `RUN/crops/<frame>/<i>.jpg` |
+| `det_low` | boxes from 0.10 to 0.30, same fields, `i` counts on; no crop file |
+
+Per box: `i`, `yaw` (view), `box` (view px), `det_conf`, `box_h_px`, `box_w_px`, `erp_uv` (centre), `erp_v_top_bottom`,
+`pnx`, `pnx_code`, `pnx_conf` (Panoramax top 1), `gtsign` (GTSIGN top 3: id, StVO numbers, probability), and
+`pnx_top5`, `gtsign_top5` (`[class, code, probability]`, 4 decimals).
 
 ## Known limits (R-251)
 
@@ -95,6 +112,9 @@ pipelines/.venv/bin/python -I pipelines/signs/merge_sections.py --out data/<capt
 `run_section.sh --help` lists the settings. Detection stopped by the watchdog (rc 99) is retried up to 4 times, 60 s apart, and resumes where it stopped (D-139). It expects the weights in `third-party/panoramax-signs/`
 and the pictograms in `third-party/sign-icons/<name>/` (copies of the two folders above).
 
-Detection takes about 2.7 s per 5376 px frame with both classifiers on Apple Silicon (MPS), also when the
-frames are read from a USB 2 disk (R-251). Crops and the frame names in the layer come from the private
+Detection takes about 2 s per 5376 px frame with both classifiers on a busy M4 (MPS), about 3 s with the version
+before schema 2 under similar load. It runs in fp16 with 4 views per call; the box coordinates are computed in fp32,
+because fp16 steps of up to 1 px moved the boxes of small signs. Peak: 1.8 GB RSS, 2.5 GB Metal memory.
+`SIGN_BAND=256,960` (only these rows of each view) is faster still but lost 19 of 140 boxes on 20 frames, and
+`128,1024` lost 10, so the full view is the default. Crops and the frame names in the layer come from the private
 frames: check a crop before you publish it.

@@ -56,6 +56,7 @@ MERGE_M = 3.0       # final signs of the same code closer than this are one sign
 MERGE_RADIUS_M = 20.0  # same-code candidates this close are tested for being one sign
 ABSORB_M = 1.5      # a weak candidate joins a well-triangulated one of its code whose point its rays pass this close to
 JOINT_RAY_M = 0.8   # ... and merged when one point lies within this median distance of all their rays
+DET_CONF_MIN = 0.30   # weaker boxes (`det_low` of detect_classify.py) are not used here
 PARKING = ("283", "286", "290", "314", "315", "325", "1020", "1040", "1042", "1044", "1052", "1053", "1060")
 
 ll = {}
@@ -150,6 +151,8 @@ for f in sorted((RUN / "det").glob("*.json")):
         continue
     keep = []
     for d in j["det"]:
+        if d["det_conf"] < DET_CONF_MIN:
+            continue
         kk = key_of(d)
         if kk is None:
             continue
@@ -356,20 +359,26 @@ while changed:
 # Rays of weak candidates that pass close to a well-triangulated sign of the same code are moved to that sign
 # (unless that sign already has a detection in the same frame); what is left of a weak candidate is placed again
 # from its remaining rays, or dropped when they come from fewer than 2 frames.
-for t in [s_ for s_ in signs if good(s_)]:
-    t_frames = {dets[x]["frame"] for x in t["members"]}
-    for w in [s_ for s_ in signs if not good(s_)]:
-        if not same_sign(sign_code(t).replace("DE:", ""), sign_code(w).replace("DE:", "")):
-            continue
-        if np.linalg.norm(t["pos"][:2] - w["pos"][:2]) > MERGE_RADIUS_M:
-            continue
-        moved = [x for x in w["members"] if dets[x]["frame"] not in t_frames and ray_median({"members": [x]}, t["pos"]) <= ABSORB_M]
-        if not moved:
-            continue
-        t["members"] = sorted(set(t["members"]) | set(moved))
-        t_frames |= {dets[x]["frame"] for x in moved}
-        w["members"] = [x for x in w["members"] if x not in moved]
-        w["dirty"] = True
+def move_rays(signs):
+    for t in [s_ for s_ in signs if good(s_)]:
+        t_frames = {dets[x]["frame"] for x in t["members"]}
+        for w in [s_ for s_ in signs if not good(s_)]:
+            if not w["members"]:  # an earlier sign of this loop took all its rays; dropped below as "dirty"
+                continue
+            if not same_sign(sign_code(t).replace("DE:", ""), sign_code(w).replace("DE:", "")):
+                continue
+            if np.linalg.norm(t["pos"][:2] - w["pos"][:2]) > MERGE_RADIUS_M:
+                continue
+            moved = [x for x in w["members"] if dets[x]["frame"] not in t_frames and ray_median({"members": [x]}, t["pos"]) <= ABSORB_M]
+            if not moved:
+                continue
+            t["members"] = sorted(set(t["members"]) | set(moved))
+            t_frames |= {dets[x]["frame"] for x in moved}
+            w["members"] = [x for x in w["members"] if x not in moved]
+            w["dirty"] = True
+
+
+move_rays(signs)
 kept = []
 for s_ in signs:
     if s_.get("dirty"):
