@@ -614,6 +614,10 @@ def render(argv=None) -> int:
                     help="auto: level from the camera-centre plane (flat tracks), or like model if the model folder holds "
                          f"{Z_UP_MARKER}; model: the Z axis of the model is vertical, the ground follows the slope of the cameras; dem: after the 2D fit, tilt the model about "
                          "horizontal axes until the camera centres match DEM + camera height (sloping tracks; needs --ground-dem)")
+    ap.add_argument("--own-shadow", type=Path, metavar="JSON",
+                    help="output of own_shadow.py: where a frame shows the rider's own shadow, other frames up to "
+                         "--own-shadow-metres farther away are preferred")
+    ap.add_argument("--own-shadow-metres", type=float, default=6.0)
     ap.add_argument("--dem-shift", type=parse_dem_shift, default="none", metavar="auto|none|DX,DY",
                     help="horizontal shift (E,N metres) of the track against the DEM: the DEM is sampled at cell + shift. "
                          "auto searches +-6 m (0.25 m steps, then refines) for the minimum MAD of camera elevation - DEM; "
@@ -1096,6 +1100,11 @@ def render(argv=None) -> int:
         ok = ok.reshape(shape)
         return (slice(y0, y1), slice(x0, x1)), patch, ok, d_cam.reshape(shape).astype(np.float32)
 
+    own_shadow = {}
+    if args.own_shadow:
+        from own_shadow import in_shadow
+        own_shadow = json.loads(args.own_shadow.read_text())
+
     def accumulate(gains=None, want_texture=False):
         """Keep, per ground cell, the `layers` nearest frames' colours, sorted by distance."""
         colour = np.zeros((layers, h_px, w_px, 3), np.uint8)
@@ -1125,6 +1134,10 @@ def render(argv=None) -> int:
                 patch = np.clip(patch.astype(np.float32) * gains[i], 0, 255).astype(np.uint8)
             seen[win] += ok
             d = np.where(ok, d_cam, np.inf).astype(np.float32)
+            if names[i] in own_shadow:
+                y, x = win
+                rel = (cell_xy(y.start, y.stop, x.start, x.stop) - cam_utm[i]).reshape(*d.shape, 2)
+                d[in_shadow(rel, *own_shadow[names[i]][:2])] += args.own_shadow_metres
             tex = None
             if want_texture:
                 lum = cv2.cvtColor(patch, cv2.COLOR_BGR2GRAY).astype(np.float32)

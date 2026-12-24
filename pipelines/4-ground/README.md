@@ -11,6 +11,7 @@ what did not work: [docs/failed-explorations.md](../../docs/failed-explorations.
 | [`render_ground_ortho.py`](render_ground_ortho.py) | the renderer: COLMAP model + frames + masks → RGBA GeoTIFF and a `.json` report. Blends `nearest` (sharp), `median` (clean, a little blurred), `twoband` (nearest detail on a smooth base, softer seams). Optional side files: `.labels.tif`, `.source.tif` (which frame), `.disagreement.tif` |
 | [`calibrate_camera_height.py`](calibrate_camera_height.py) | camera height from the images: the height at which neighbouring frames show the same paving at the same place |
 | [`coregister_frames.py`](coregister_frames.py) | per-frame ground offsets from optical flow between overlapping frames (`--export-patches` of the renderer in, `--frame-offsets` out) |
+| [`own_shadow.py`](own_shadow.py) | which frames show the rider's own shadow, and where, from capture time, GPS and heading; the renderer prefers other frames there (`--own-shadow`, D-160) |
 | [`merge_tiles.py`](merge_tiles.py) | merges tiles rendered with `--bbox` (and their side files); streams through `gdalbuildvrt` for large mosaics |
 | [`car_layer.py`](car_layer.py) | car footprints where almost every frame labels a cell as vehicle |
 

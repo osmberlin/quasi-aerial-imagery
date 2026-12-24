@@ -117,6 +117,9 @@ if [ ! -f $OUT/base.tif ] || [ ! -f $OUT/offsets.json ]; then
   say "patches without offsets"
   export_patches $OUT/patches-0
 fi
+# frames that show the rider's own shadow: other frames are preferred there; without capture times nothing changes
+[ -f $OUT/own-shadow.json ] || [ ! -d $OUT/patches-0 ] || $P $HERE/4-ground/own_shadow.py $OUT/patches-0 $FRAMES $OUT/own-shadow.json --crs $CRS --height $HEIGHT \
+  || say "own shadow: failed, rendering without it"
 say "base"
 render_tiled base --patches $OUT/patches-0 --labels $LABELS --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
 
@@ -126,7 +129,7 @@ if [ ! -f $OUT/offsets.json ]; then
     say "co-registration round $k"
     (( k == 1 )) || export_patches $OUT/patches-$((k-1)) --frame-offsets $OUT/offsets.tmp.json
     coregister $k $OUT/patches-$((k-1))
-    (( k == 1 )) || rm -rf $OUT/patches-$((k-1))
+    rm -rf $OUT/patches-$((k-1))  # before the next export: two sets of a large section take 6.5 GB
   done
   mv $OUT/offsets.tmp.json $OUT/offsets.json
 fi
@@ -137,7 +140,8 @@ if [ ! -f $OUT/ground_nearest.tif ] || [ ! -f $OUT/ground_twoband.tif ]; then
   export_patches $OUT/patches-final --frame-offsets $OUT/offsets.json
 fi
 say "ground nearest and two-band"
-ALSO_TWOBAND=ground_twoband render_tiled ground_nearest --patches $OUT/patches-final "${EX[@]}" --frame-offsets $OUT/offsets.json --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
+SHADOW=(); [ -f $OUT/own-shadow.json ] && SHADOW=(--own-shadow $OUT/own-shadow.json)
+ALSO_TWOBAND=ground_twoband render_tiled ground_nearest --patches $OUT/patches-final "${EX[@]}" "${SHADOW[@]}" --frame-offsets $OUT/offsets.json --gain-compensation local --blend nearest --median-k 5 --write-source --no-disagreement
 rm -rf $OUT/patches-final
 
 # 5. car layer
