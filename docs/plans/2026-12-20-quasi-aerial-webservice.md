@@ -12,6 +12,9 @@ reconsidered alternatives (sections 2 and 10).
 
 Legend: **[M]** measured here, **[V]** read from a file or doc, **[A]** assumption, to be checked.
 
+> **Changed 2026-12-22 (owner, D-148): the worker runs on the Panoramax VPS, not on a staging server.**
+> It has spare capacity for now. Where older text below says "staging", section 2 and D-148 win.
+
 ## 1. Short answer
 
 - **Yes for the job logic; compute only slowly on our existing servers.** The pipeline can run
@@ -26,7 +29,7 @@ Legend: **[M]** measured here, **[V]** read from a file or doc, **[A]** assumpti
   at 1 to 2 hours of agent work, first without the imagery offset. Then Maid reads one PMTiles file per job straight from S3 by range requests, behind a plain
   proxy or CDN for the named URL. iD is out of scope; its fallback is an OAM upload (section 6).
 - **Results are public, originals are deleted, upload is our own** (owner, D-142 to D-144).
-  Panoramax stays separate: that instance is being shut down.
+  Uploads do not go through Panoramax; its server only lends CPU to the worker (D-148).
 
 ## 2. The servers
 
@@ -34,7 +37,25 @@ The full server survey (hardware, load, services) is in the internal version of 
 the web servers we already run have spare CPU but no GPU and no swap, so a worker there needs hard
 memory and CPU limits. Segmentation on 4 CPU cores of such a server: 16.1 s per frame against
 2.6 s on the Mac's GPU, same labels (R-258). One 1,200-photo section needs about 5.4 h of
-segmentation, a city of 40,000 photos about 7.5 days.
+segmentation, a city of 40,000 photos about 7.5 days. Chosen server (D-148): the VPS of
+our Panoramax instance, also without a GPU.
+
+### GPU for the segmentation step (2026-12-22, proposal, not decided)
+
+Only segmentation clearly gains from a GPU. COLMAP mapping and rendering are CPU work and stay on the
+VPS; renting a GPU while they run would waste money. Rented GPU: Scaleway `L4-1-24G` (24 GB), about
+€0.79 per hour while running [V, price pages say 0.75 to 0.79].
+
+| Segmentation only | CPU, 4 cores [M, R-258] | GPU at the Mac's speed, 2.6 s [A] | GPU at 1 s per frame [A] |
+|---|---|---|---|
+| 1,200 photos | 5.4 h, €0 extra | 0.9 h, about €0.70 | 0.3 h, about €0.30 |
+| 40,000 photos (Lörrach) | 7.5 days, €0 extra | 29 h, about €23 | 11 h, about €9 |
+
+Boot, model load and transfer come on top. The speed on an L4 is **not measured**; a benchmark with
+the 20 frames of R-258 costs under €1. Proposal: CPU by default, GPU for large or urgent jobs.
+
+Use an instance of its own with its own time limit, stopped through the Scaleway API (an OS shutdown
+keeps billing). Photos on it are personal data: delete them after each section and keep it in the EU.
 
 ## 3. Architecture
 
@@ -46,7 +67,7 @@ segmentation, a city of 40,000 photos about 7.5 days.
  API (small app, any server) ──── Postgres: jobs, checks, events   tile endpoint (TiTiler or Martin)
         │ 3 enqueue                                                 ▲ range reads
         ▼                                                          │
- worker container on a staging server (one job at a time, cgroup-limited)
+ worker container on the Panoramax VPS (one job at a time, cgroup-limited)
    pre-flight checks → sections → per section: ingest, masks, COLMAP, gate, labels, render,
    align → mosaic → COG (+ PMTiles) to S3 → delete originals → status done + deep link
 ```
@@ -282,7 +303,7 @@ read by Maid's background panel. That is Maid work; iD users paste the URL.
 - **Upload validation**: only JPEG/.36P, size and pixel limits before decoding, EXIF read in the
   worker without network (exiftool has had code execution bugs in the past, CVE-2021-22204), file
   names never used as paths, presigned URLs that expire and are limited to the job prefix.
-- **Worker isolation**: non-root, no access to the staging app's network or database, only to its
+- **Worker isolation**: non-root, no access to the network or database of other services, only to its
   S3 prefix and the job table, read-only image, memory and CPU limits (section 2).
 
 ## 8. Other users
@@ -330,7 +351,8 @@ Kept in the internal version. The decisions that came out of it are D-142 to D-1
 3. Size test: one Lörrach mosaic as COG (JPEG and WebP) and as raster PMTiles (WebP 512); raster
    PMTiles in Maid (Maid session); check plates and people at full zoom before anything goes public.
 4. API and status page (TanStack Start), own uploads via presigned S3.
-5. Worker container on a staging server with limits; internal users only.
+5. Worker container on the Panoramax VPS with limits; internal users only. Before that: 20-frame GPU
+   benchmark (section 2). After about three months: decide where the worker moves.
 6. Privacy text, quotas, licence; then partners.
 
 ## 12. Open questions for the owner
@@ -339,7 +361,7 @@ Decided 2026-12-20: own upload (D-144), originals deleted (D-143), results publi
 (D-142), Maid reads raster PMTiles, no tile server, iD out of scope (D-145), video and photos (D-146).
 The project is in exploration; no end-to-end run is expected yet.
 
-1. Deployment: the worker needs its own image and compose project on the staging server, separate from
+1. Deployment: the worker needs its own image and compose project on the Panoramax VPS, separate from
    the app's deploy (own repository and GitHub Actions workflow, or a second compose file in the
    pipeline repo). Which repository owns it?
 2. Swap on the staging servers via a new Ansible playbook?
