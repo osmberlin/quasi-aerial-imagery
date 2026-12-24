@@ -41,11 +41,11 @@ HERE = Path(__file__).resolve().parent
 # step: (uses, memory it needs in MB, disk it needs in GB besides the reserve)
 STEPS = {
     "ingest": ({"disk"}, 2500, None),  # disk need: photos of the section
-    "poses": ({"cpu"}, 5000, 2),
-    "labels": ({"gpu"}, 4000, 1),
-    "ground": ({"cpu"}, 4500, 3),
+    "poses": ({"cpu"}, 3500, 2),
+    "labels": ({"gpu"}, 2500, 1),
+    "ground": ({"cpu"}, 3500, 3),
     "align": ({"cpu"}, 3000, 1),
-    "signs": ({"gpu"}, 3000, 1),
+    "signs": ({"gpu"}, 2500, 1),
     "archive": ({"disk"}, 500, 0),
 }
 ORDER = list(STEPS)

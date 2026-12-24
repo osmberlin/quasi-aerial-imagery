@@ -30,11 +30,17 @@ uv pip install --python pipelines/2-masks/anonymise/.venv/bin/python -r pipeline
 
 Segmentation runs Mask2Former (Swin-L, Mapillary Vistas) on Apple Silicon (`--device mps`) or CUDA.
 
+`segment_frames.py` cuts 5 views per frame by default (`--preset fast`: 90° wide, 30° down, half precision),
+which labels +12° to -71° elevation. `--preset baseline` gives the 8 views at full precision used until
+December 2026 (+9° to -79°). `--names-file` limits the run to the frames listed in a file. The settings are
+written to `segment.json` next to the labels: a stopped run resumes with the same settings and stops with an
+error for others. Folders labelled before `segment.json` existed resume with `--preset baseline`.
+
 ## Typical use on a bike capture with a passenger
 
 ```bash
 SEG=pipelines/2-masks/segment/.venv/bin/python
-# labels at the default pitch (35° down); for a selfie stick add a second run with --pitch 70 --yaws 0 90 180 270
+# labels at the default pitch (30° down); for a selfie stick add a second run with --pitch 70 --yaws 0 90 180 270
 $SEG pipelines/2-masks/segment/segment_frames.py <frames> <scene>/labels
 $SEG pipelines/2-masks/segment/rig_zone_mask.py --labels <scene>/labels --static-mask <scene>/colmap/helmet_mask.png \
   --frames <frames> --out <scene>/masks-rig
