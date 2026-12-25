@@ -18,7 +18,7 @@ case "${1:-}" in -h|--help|"") sed -n '2,/^case /p' $0 | sed '$d' | sed 's/^# \{
 set -eu -o pipefail
 CONFIG=${1:A}; SEC=$2; STEP=$3
 HERE=${0:A:h}; PL=${HERE:h}; REPO=${PL:h}
-CAMERA_HEIGHT=1.95; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6"; DOP_ARGS="--margin 20 --max-pixels 200000000"
+CAMERA_HEIGHT=1.95; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6 --samples 3"; DOP_ARGS="--margin 20 --max-pixels 200000000"
 source $CONFIG
 export ORTHO_CRS=$CRS
 PY=$PL/.venv/bin/python; GLOBAL=$PL/3-poses/global/.venv/bin/python; SEG=$PL/2-masks/segment/.venv/bin/python; G=$PL/common/guarded_run.sh

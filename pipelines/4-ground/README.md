@@ -55,6 +55,10 @@ Useful renderer options (pass them through `RENDER_ARGS`):
   strip the nearest frame still wins near the track, so the centre stays sharp.
 - `--wall-range M` (needs labels) — pixels not labelled as ground are used only within M metres, so
   walls and hedges do not stretch into rays (walked captures: `--max-range 15 --wall-range 6`, D-120).
+- `--samples N` — average N x N points per cell (default 1: the centre only). At 5 cm the photo is much finer than a cell
+  near the camera, so one point gives speckled asphalt; 3 removes about half of it and gives the co-registration more to
+  compare. Points on masked areas are left out, and vehicles are not mixed with ground. Patches record the value, so
+  export and render need the same one.
 - `--gsd` — pixel size; `scene_ground.sh` reads `GSD` (default 0.02).
 - `--crs` — scene CRS; default is the UTM zone at the median GPS position (`ORTHO_CRS` also works).
 

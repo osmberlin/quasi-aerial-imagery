@@ -139,6 +139,39 @@ def frame_mask(frame: str, mask_dir: Path | None, static: np.ndarray | None, wid
     return None, "none"
 
 
+def cell_mean(img: np.ndarray, centre: np.ndarray, mu: np.ndarray, mv: np.ndarray, n: int, usable) -> np.ndarray:
+    """Mean colour of n x n points per ground cell (--samples).
+
+    mu, mv: source pixel of each cell centre; the other points follow from their change between neighbouring cells, so
+    nothing is projected again. centre: colour at the centre. usable(mu, mv) says which points may be averaged, so a cell
+    next to a masked area or a vehicle takes only points of its own kind; a cell without any keeps its centre.
+    """
+    if min(mu.shape) < 2:
+        return centre
+    width, height = img.shape[1], img.shape[0]
+    across = lambda d: (d + width / 2) % width - width / 2  # difference of two columns, also across the image border
+    grad = []
+    for axis in (0, 1):
+        du, dv = across(np.diff(mu, axis=axis)), np.diff(mv, axis=axis)
+        pad = [(1, 1) if a == axis else (0, 0) for a in (0, 1)]  # mean of the steps before and after the cell
+        du, dv = (np.pad(d, pad, mode="edge") for d in (du, dv))
+        first, last = (slice(None, -1), slice(1, None)) if axis == 0 else ((slice(None), slice(None, -1)), (slice(None), slice(1, None)))
+        grad.append(((du[first] + du[last]) / 2, (dv[first] + dv[last]) / 2))
+    (uy, vy), (ux, vx) = grad
+    total, count = np.zeros((*mu.shape, 3), np.float32), np.zeros(mu.shape, np.float32)
+    steps = (np.arange(n) + 0.5) / n - 0.5
+    for sy in steps:
+        for sx in steps:
+            u = ((mu + sx * ux + sy * uy) % width).astype(np.float32)
+            v = np.clip(mv + sx * vx + sy * vy, 0, height - 1).astype(np.float32)
+            use = usable(u, v).astype(np.float32)
+            colour = cv2.remap(img, u, v, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP).astype(np.float32)
+            total += colour * use[..., None]
+            count += use
+    mean = (total / np.maximum(count, 1)[..., None] + 0.5).astype(np.uint8)
+    return np.where(count[..., None] > 0, mean, centre)
+
+
 def project(conv: str, cam_xyz: np.ndarray, width: int, height: int):
     d = cam_xyz / np.linalg.norm(cam_xyz, axis=-1, keepdims=True)
     lon, lat = ERP_CONVENTIONS[conv](d)
@@ -642,6 +675,9 @@ def render(argv=None) -> int:
                     help="mask raster (255 = object, any grid): each connected object takes its colour from one frame")
     ap.add_argument("--export-patches", type=Path,
                     help="write each frame's ground patch (colour, valid mask, distance) to this folder and stop")
+    ap.add_argument("--samples", type=int, default=1, metavar="N",
+                    help="average N x N points per cell instead of reading its centre only: less speckle where the photos are finer "
+                         "than --gsd (near the camera). Masks and labels keep going by the cell centre")
     ap.add_argument("--frame-offsets", type=Path,
                     help="JSON {frame: [east_m, north_m]}: frame i is sampled at cell + offset (from coregister_frames.py); optional third "
                          "value: rotation (rad); six values: also scale and tilt (1/m, two), see coregister_verified.py")
@@ -671,6 +707,8 @@ def render(argv=None) -> int:
     ap.add_argument("--no-gps", action="store_true",
                     help="frames have no GPS: scale from camera height, output in local metres without CRS")
     args = ap.parse_args(argv)
+    if args.samples < 1:
+        sys.exit("--samples must be at least 1")
     if args.margin and (args.raise_groups or args.line_tiles > 0):
         sys.exit("--margin changes the render grid, which --raise-from and --line-labels must match; render without it")
     if args.level == "dem" and not args.ground_dem:
@@ -871,6 +909,7 @@ def render(argv=None) -> int:
             if name in GROUND_NAMES_FOR_RANGE:
                 ground_lut[vid] = True
     missing_labels = []
+    moving = None if lut is None else np.isin(lut, [list(LABEL_GROUPS).index(g) + 1 for g in ("vehicle", "person")])  # for --samples
 
     offsets = None
     if args.frame_offsets:
@@ -996,6 +1035,8 @@ def render(argv=None) -> int:
         stored = read_patch_index(args.patches)
         if abs(stored["gsd"] - args.gsd) > 1e-9 or stored["offsets"] != (json.loads(args.frame_offsets.read_text()) if args.frame_offsets else {}):
             sys.exit(f"{args.patches} was exported with another --gsd or --frame-offsets")
+        if stored.get("samples", 1) != args.samples:
+            sys.exit(f"{args.patches} was exported with another --samples")
         # position of this grid in the grid of the export; both lie on the same pixel lattice
         shift_x, shift_y = (e0 - stored["e0"]) / args.gsd, (stored["n1"] - n1) / args.gsd
         if max(abs(shift_x - round(shift_x)), abs(shift_y - round(shift_y))) > 0.01:
@@ -1086,6 +1127,7 @@ def render(argv=None) -> int:
         mu = (u % width).astype(np.float32).reshape(shape)
         mv = np.clip(v, 0, height - 1).astype(np.float32).reshape(shape)
         patch = cv2.remap(img, mu, mv, cv2.INTER_LINEAR, borderMode=cv2.BORDER_WRAP)
+        fmask = lab = None
         if mask is not None or args.mask_dir is not None:
             fmask, mask_sources[name] = frame_mask(name, args.mask_dir, mask, width, height)
             if fmask is not None:
@@ -1102,6 +1144,16 @@ def render(argv=None) -> int:
                 raw = cv2.remap(lab, mu * sx, mv * sy, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP)
                 frame_patches.raw = raw
                 frame_patches.label = label_rules(ok, raw, d_cam)
+        if args.samples > 1:
+            def usable(pu, pv):
+                """Points that are not masked and on a vehicle or person only if the cell centre is."""
+                use = np.ones(shape, bool)
+                if fmask is not None:
+                    use &= cv2.remap(fmask, pu, pv, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP) > 127
+                if lab is not None:
+                    use &= moving[cv2.remap(lab, pu * sx, pv * sy, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP)] == moving[raw]
+                return use
+            patch = cell_mean(img, patch, mu, mv, args.samples, usable)
         ok = ok.reshape(shape)
         return (slice(y0, y1), slice(x0, x1)), patch, ok, d_cam.reshape(shape).astype(np.float32)
 
@@ -1289,6 +1341,8 @@ def render(argv=None) -> int:
         args.export_patches.mkdir(parents=True, exist_ok=True)
         index = {"gsd": args.gsd, "e0": e0, "n1": n1, "w": w_px, "h": h_px, "frames": {},
                  "offsets": json.loads(args.frame_offsets.read_text()) if args.frame_offsets else {}}
+        if args.samples > 1:
+            index["samples"] = args.samples
         save = np.savez if args.gsd >= 0.04 else np.savez_compressed  # coarse patches are small: 1.6 MB per frame
         for i, win, patch, ok, d_cam in frame_patches():
             name = names[i]
