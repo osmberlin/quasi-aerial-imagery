@@ -1,7 +1,7 @@
 """Camera poses of all COLMAP models of a survey in map coordinates, with a small on-disk cache.
 
 A model is levelled and fitted to GPS exactly as locate_signs.py / render_ground_ortho.py do it, then moved by its
-placement in aligned/shifts.json (shift, or shift + rotation + scale). images.txt is up to 50 MB per model and lies on a slow disk; only the pose lines are
+placement in aligned/shifts.json (shift, or shift + rotation + scale, and the field if there is one). images.txt is up to 50 MB per model and lies on a slow disk; only the pose lines are
 needed, so they are kept in one .npz per model (key: path, size and mtime of images.txt).
 """
 from __future__ import annotations
@@ -193,9 +193,15 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
             continue
         shift = move.shift if move.rigid else (move(xy[ok]) - xy[ok]).mean(0)
         r3[:2, :2] = move.rot @ r2
+        turn = [r3] * len(use)
+        if move.field is not None:  # the field turns directions by up to half a degree
+            turn = np.repeat(r3[None], len(use), 0)
+            turn[:, :2, :2] = move.turn(xy) @ r2
+        # a model that the field puts on the reference counts as anchored like one with marking patches
+        anchored = max(int(m.get("anchored_by", 0)), 3 if m.get("field_good", 0) >= 0.5 else 0)
         out.append(Model(section, f"m{mdir.name}", [f for f, k in zip(stems, ok) if k],
                          np.column_stack([move(xy), move.scale * s * cl[:, 2]])[ok],
-                         np.array([r3 @ level @ rots[i].T for i in use])[ok], shift, int(m.get("anchored_by", 0)), resid,
+                         np.array([t @ level @ rots[i].T for t, i in zip(turn, use)])[ok], shift, anchored, resid,
                          [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok], move0=move))
         conv_of[f"m{mdir.name}"] = conv
     # overlap links of align_models.py: raw_b - raw_a = d for one point, kept as ties between the models before any placement

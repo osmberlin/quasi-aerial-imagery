@@ -20,8 +20,11 @@ Models without shared photos and tie points, and all models with --method shift,
 - between models: each overlap of two models matched the same way (R-245);
 - a weak pull towards zero, so that a model without any link stays where GPS put it.
 
+--reference-field adds a smooth displacement on top of either method, measured against the reference from all visible
+texture (reference_field.py): one shift cannot follow the GPS drift along a model of a kilometre.
+
 Outputs in --out: shifts.json, <name>.tif (each model raster at its new place: resampled once onto a grid common to
-all models if it is rotated or scaled, otherwise a copy with only the geotransform moved), cars.geojson (car layers
+all models if it is rotated, scaled or has a field, otherwise a copy with only the geotransform moved), cars.geojson (car layers
 moved and merged, with the model name per feature), mosaic.vrt, mosaic_5cm.tif (COG, larger models on top).
 shifts.json is described in README.md.
 
@@ -37,6 +40,7 @@ import argparse
 import itertools
 import json
 import math
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -448,16 +452,77 @@ def solve_similarity(models, anchors, links, shifts, ties, args):
     return moves, patches, groups
 
 
-def resample(m: Model, mv: Move, out: Path, block: int = 2048):
-    """Write the raster of m moved by mv on the grid of whole multiples of its pixel size, block by block."""
+def reference_field(models, moves, anchors, anchored, linked, ref) -> list[dict]:
+    """Displacements that follow the reference (reference_field.py), one per group of models that are tied to each other
+    (`linked`: pairs of names). moves: {name: Move}; anchored: {name: marking patches used}. Returns reports with
+    "models", "source", shares, and "fields": {name: grid for shifts.json, or None}."""
+    import reference_field as rf
+    by, groups = {m.name: m for m in models}, []
+    for names in components(list(by), linked):
+        tiles, maps, patches, moved = [], [], [], []
+        for n in names:
+            with rasterio.open(by[n].dir / "ground_nearest.labels.tif") as labels:
+                t, k = rf.tile_maps(by[n].src, labels, ref, moves[n].affine())
+            tiles.append(t); maps.append(k); moved.append(moves[n].d)
+            for p in anchors[n]:
+                at = moves[n]((p["x"], p["y"]))
+                patches.append((*at, *(np.array([p["x"] + p["dx"], p["y"] + p["dy"]]) - at)))
+        if sum(len(t) for t in tiles):
+            groups.append({"names": names, "tiles": tiles, "places": rf.Places(np.vstack(tiles), np.vstack(maps), patches),
+                           "moved": np.mean(moved, 0), "anchored": sum(anchored[n] for n in names) >= 3})
+    out = []
+    for g in rf.estimate(groups):
+        p, fields = g["places"], {}
+        for n in g["names"]:
+            b = by[n].src.bounds
+            q = moves[n]([(b.left, b.top), (b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)])
+            fields[n] = g["field"] and rf.to_grid(g["field"], (*(q.min(0) - 40), *(q.max(0) + 40)), p)
+        share = lambda k: round(float(p.area[k].sum() / p.area.sum()), 3)
+        d = g["field"](p.xy) if g["field"] else np.zeros((1, 2))
+        ok = p.matched
+        out.append({"models": g["names"], "source": g["source"], "ground_m2": round(float(p.area.sum())), "good_share": share(p.good),
+                    "halves_differ_m": [round(float(v), 2) for v in np.percentile(p.halves[ok], [50, 90])] if ok.any() else None,
+                    "move_m": [round(float(v), 2) for v in np.percentile(np.linalg.norm(d, axis=1), [50, 100])],
+                    "max_gradient": round(rf.gradient(g["field"], p.xy), 4) if g["source"] == "reference" else 0.0,
+                    "good_of": {n: round(float(t[p.good[i], 2].sum() / max(t[:, 2].sum(), 1)), 3) for n, t, i in
+                                zip(g["names"], g["tiles"], np.split(p.of, np.cumsum([len(t) for t in g["tiles"]])[:-1]))},
+                    "fields": fields})
+    return out
+
+
+def lattice_map(f, w: int, h: int, every: int = 40) -> tuple[np.ndarray, np.ndarray]:
+    """f(columns, rows) -> (n, 2) for all pixels of a w x h block, computed on every 40th pixel and linear in between."""
+    def weights(n):
+        k = np.arange(0, n + every, every)
+        i = np.arange(n) // every
+        a = np.zeros((n, len(k)), np.float64)
+        u = (np.arange(n) - k[i]) / every
+        a[np.arange(n), i], a[np.arange(n), i + 1] = 1 - u, u
+        return k, a
+    (kx, ax), (ky, ay) = weights(w), weights(h)
+    cc, rr = np.meshgrid(kx, ky)
+    v = f(cc.ravel(), rr.ravel())
+    return tuple((ay @ v[:, i].reshape(cc.shape) @ ax.T).astype(np.float32) for i in (0, 1))
+
+
+def resample(m: Model, mv, out: Path, block: int = 2048):
+    """Write the raster of m moved by mv (Move, or ModelMove with a field) on the grid of whole multiples of its pixel
+    size, block by block."""
     src = m.src
     g = src.transform.a
     b = src.bounds
     q = mv([(b.left, b.top), (b.right, b.top), (b.right, b.bottom), (b.left, b.bottom)])
+    bent = not isinstance(mv, Move)
+    if bent:
+        q = mv([(x, y) for x in np.arange(b.left, b.right + 20, 20) for y in np.arange(b.bottom, b.top + 20, 20)])
     c0, r0 = math.floor(q[:, 0].min() / g), math.floor(-q[:, 1].max() / g)
     w, h = math.ceil(q[:, 0].max() / g) - c0, math.ceil(-q[:, 1].min() / g) - r0
     dst_t = Affine(g, 0, c0 * g, 0, -g, -r0 * g)
-    back = ~src.transform * ~mv.affine() * dst_t  # destination pixel edges -> source pixel edges
+    back = None if bent else ~src.transform * ~mv.affine() * dst_t  # destination pixel edges -> source pixel edges
+
+    def bent_back(cols, rows):  # destination pixels -> source pixels, both with centres at whole numbers
+        x, y = mv.inverse(np.column_stack(dst_t * (cols + 0.5, rows + 0.5))).T
+        return np.column_stack(~src.transform * (x, y)) - 0.5
     prof = {"driver": "GTiff", "width": w, "height": h, "count": 4, "dtype": "uint8", "crs": src.crs, "transform": dst_t,
             "compress": "deflate", "tiled": True, "blockxsize": 256, "blockysize": 256, "photometric": "RGB", "alpha": "YES",
             "SPARSE_OK": "TRUE", "BIGTIFF": "IF_SAFER"}
@@ -465,7 +530,11 @@ def resample(m: Model, mv: Move, out: Path, block: int = 2048):
         for r in range(0, h, block):
             for c in range(0, w, block):
                 bw, bh = min(block, w - c), min(block, h - r)
-                p = np.array([back * v for v in ((c, r), (c + bw, r), (c, r + bh), (c + bw, r + bh))])
+                if bent:
+                    mx, my = lattice_map(lambda i, j: bent_back(i + c, j + r), bw, bh)
+                    p = np.array([(mx.min(), my.min()), (mx.max(), my.max())])
+                else:
+                    p = np.array([back * v for v in ((c, r), (c + bw, r), (c, r + bh), (c + bw, r + bh))])
                 x0, y0 = np.maximum(np.floor(p.min(0)).astype(int) - 3, 0)
                 x1, y1 = np.minimum(np.ceil(p.max(0)).astype(int) + 3, (src.width, src.height))
                 if x1 <= x0 or y1 <= y0:
@@ -474,9 +543,13 @@ def resample(m: Model, mv: Move, out: Path, block: int = 2048):
                 if not a[3].any():
                     continue
                 # cv2 puts pixel centres at whole numbers, the affine at halves
-                t = Affine.translation(-x0 - 0.5, -y0 - 0.5) * back * Affine.translation(c + 0.5, r + 0.5)
-                f = lambda img: cv2.warpAffine(img, np.array(t[:6]).reshape(2, 3), (bw, bh), borderValue=0,
-                                               flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP)
+                if bent:
+                    mx, my = mx - np.float32(x0), my - np.float32(y0)
+                    f = lambda img: cv2.remap(img, mx, my, cv2.INTER_CUBIC, borderMode=cv2.BORDER_CONSTANT, borderValue=0)
+                else:
+                    t = Affine.translation(-x0 - 0.5, -y0 - 0.5) * back * Affine.translation(c + 0.5, r + 0.5)
+                    f = lambda img: cv2.warpAffine(img, np.array(t[:6]).reshape(2, 3), (bw, bh), borderValue=0,
+                                                   flags=cv2.INTER_CUBIC | cv2.WARP_INVERSE_MAP)
                 on = (a[3] > 127).astype(np.float32)
                 cover = f(on)
                 ok = cover > 0.5
@@ -509,6 +582,8 @@ def main():
     ap.add_argument("--min-photos", type=int, default=3, help="similarity: agreeing shared photos that tie two models firmly")
     ap.add_argument("--tie-points", type=Path, help="similarity: tie_points.json of ../signs/locate_v2.py")
     ap.add_argument("--section", help="section name in --tie-points; default: the folder two levels above the models")
+    ap.add_argument("--reference-field", action="store_true",
+                    help="also bend every group of models smoothly onto the reference, from all visible texture")
     ap.add_argument("--no-apply", action="store_true", help="only write shifts.json")
     args = ap.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
@@ -576,7 +651,26 @@ def main():
             report["ties"].append({"a": a, "b": b, "kind": kind, "n": len(tt), "used": sum(t["use"] for t in tt),
                                    "before_median_m": round(float(np.median(before)), 3),
                                    "after_median_m": round(float(np.median(after)), 3), "after_max_m": round(float(max(after)), 3)})
-    (args.out / "shifts.json").write_text(json.dumps(report, indent=1))
+    text = json.dumps(report, indent=1)
+    if args.reference_field:
+        sys.path[:0] = [p for p in [str(Path(__file__).resolve().parents[1])] if p not in sys.path]
+        from common.moves import ModelMove
+        placed = moves if similar else {m.name: Move((0.0, 0.0), shifts[m.name]) for m in models}
+        linked = list(links) + ([(a, b) for g in groups for a, b in zip(g, g[1:])] if similar else [])
+        report["reference_field"] = reference_field(models, placed, anchors, {r["name"]: r["anchored_by"] for r in report["models"]}, linked, ref)
+        entry = {r["name"]: r for r in report["models"]}
+        for g in report["reference_field"]:
+            for n, field in g.pop("fields").items():
+                entry[n] |= {"field_source": g["source"], "field_good": g["good_of"][n]} | ({"field": field} if field else {})
+            del g["good_of"]
+        # the raster takes the placement from the file, like the signs
+        bent = {n: ModelMove.from_entry(r) for n, r in entry.items() if r.get("field")}
+        text = re.sub(r"\[[-\d.,\s]+\]", lambda k: re.sub(r"\s+", " ", k[0]), json.dumps(report, indent=1))  # a row of numbers per line
+        for g in report["reference_field"]:
+            print(json.dumps({"reference_field": g}))
+    else:
+        bent = {}
+    (args.out / "shifts.json").write_text(text)
     print(json.dumps({"models": [(r["name"], r["marking_patches"], r["shift"]) for r in report["models"]],
                       "pair_residuals_m": [l["residual_m"] for l in report["links"]]}))
     if args.no_apply:
@@ -589,9 +683,9 @@ def main():
         dx, dy = (float(v) for v in shifts[m.name])
         b = m.src.bounds
         f = args.out / f"{m.name}.tif"
-        moved = similar and not moves[m.name].rigid
-        if moved:
-            resample(m, moves[m.name], f)
+        place = bent.get(m.name) or (moves[m.name] if similar and not moves[m.name].rigid else None)
+        if place:
+            resample(m, place, f)
         else:
             subprocess.run(["gdal_translate", "-q", "-co", "COMPRESS=DEFLATE", "-co", "TILED=YES", "-a_ullr",
                             str(b.left + dx), str(b.top + dy), str(b.right + dx), str(b.bottom + dy),
@@ -602,7 +696,7 @@ def main():
             for ft in json.loads(cg.read_text())["features"]:
                 def mv(c):
                     x, y = to_m.transform(c[0], c[1])
-                    return list(to_ll.transform(*(moves[m.name]((x, y)) if moved else (x + dx, y + dy))))
+                    return list(to_ll.transform(*(place((x, y)) if place else (x + dx, y + dy))))
                 g = ft["geometry"]
                 polys = g["coordinates"] if g["type"] == "MultiPolygon" else [g["coordinates"]]
                 polys = [[[mv(c) for c in ring] for ring in p] for p in polys]
@@ -611,7 +705,7 @@ def main():
     (args.out / "cars.geojson").write_text(json.dumps({"type": "FeatureCollection", "features": feats}))
     # rotated or scaled rasters lie on whole multiples of the pixel size: put the mosaic there too
     g = models[0].src.transform.a
-    tap = ["-tr", str(g), str(g), "-tap"] if similar and not all(mv.rigid for mv in moves.values()) else []
+    tap = ["-tr", str(g), str(g), "-tap"] if bent or similar and not all(mv.rigid for mv in moves.values()) else []
     subprocess.run(["gdalbuildvrt", "-q", *tap, str(args.out / "mosaic.vrt"), *files], check=True)
     subprocess.run(["gdal_translate", "-q", "-of", "COG", "-co", "COMPRESS=JPEG", "-co", "QUALITY=88", "-b", "1",
                     "-b", "2", "-b", "3", "-mask", "4", str(args.out / "mosaic.vrt"), str(args.out / "mosaic_5cm.tif")],

@@ -10,7 +10,7 @@
 
 ```bash
 pipelines/.venv/bin/python pipelines/5-export/align_models.py --models <section>/models/m* \
-  --reference <section>/ref/dop20.tif --out <section>/aligned [--method similarity] [--tie-points tie_points.json]
+  --reference <section>/ref/dop20.tif --out <section>/aligned [--method similarity] [--tie-points tie_points.json] [--reference-field]
 ```
 
 | `--method` | Each model gets |
@@ -39,17 +39,35 @@ How `similarity` solves (constants at the top of the script):
 
 Missing poses or GPS positions are not an error: the model is shifted only and `notes` says why.
 
+### `--reference-field`
+
+One shift cannot follow the GPS error, which drifts by metres along a model of a kilometre. The option (default off) adds
+a smooth displacement on top of either method, one per group of tied models ([`reference_field.py`](reference_field.py)):
+all visible texture is matched in 24 m tiles, and the weak evidence of the tiles is added up along the streets, because
+the error changes by only about 0.2 m per 100 m. Marking patches count as extra evidence.
+
+- **Trust.** `good` marks the places where the match is sharp, clearly above chance, and the same from two disjoint
+  halves of the tiles. Elsewhere the field follows the good places around it. A group without any good place takes the
+  displacement of other groups within 150 m (`field_source: neighbours`, good to about a metre) or keeps its shift.
+- **Limits.** The field bends the image by at most 1 %. It cannot repair a jump inside a model, and displacements beyond
+  3.5 m (east or north) from the placement before it are not found. Ground under trees in the reference mostly stays without trust.
+- Rasters, cars and signs all take the placement from `shifts.json`; rasters are resampled once.
+- Try it on a finished section with another `--out`. The signs then need a new run with that `shifts.json`.
+
 ### shifts.json
 
 | Field | Meaning |
 |---|---|
-| `models[].shift` | displacement (m) at the centre of the model; with `--method shift` valid everywhere |
+| `models[].shift` | displacement (m) at the centre of the model, without the field; with `--method shift` valid everywhere |
 | `models[].anchored_by` | marking patches of this model that were used |
 | `models[].transform` | only `similarity`: `centre`, `shift`, `rotation_deg` (counter-clockwise), `scale` |
 | `models[].group`, `group_anchored_by` | only `similarity`: models solved together, and their patches in total |
 | `links[]` | matched overlaps; `x`, `y` (only `similarity`) is their place in model `a` |
 | `ties[]` | only `similarity`: per pair the number of agreeing photos or tie points and their distance before and after |
 | `method`, `notes` | only `similarity` |
+| `models[].field` | only `--reference-field`: `origin` (x, y of the south-west grid point), `step` (m), `dx`, `dy` (m, rows from south to north, columns from west to east), `good` (1: trusted) |
+| `models[].field_source`, `field_good` | only `--reference-field`: `reference`, `neighbours` or `none`; trusted share of the ground of the model |
+| `reference_field[]` | only `--reference-field`: per group of models the trusted share, how much two halves of the tiles differ where they match (p50, p90), the size of the move (p50, max) and the largest gradient |
 
 A point `x` of a model, in map coordinates after its GPS fit (the georeference of `ground_twoband.tif`), moves to
 
@@ -57,7 +75,8 @@ A point `x` of a model, in map coordinates after its GPS fit (the georeference o
 centre + shift + scale * R(rotation_deg) * (x - centre)      R(a) = [[cos a, -sin a], [sin a, cos a]]
 ```
 
-Without `transform` it moves to `x + shift`.
+Without `transform` it moves to `x + shift`. With `field`, the result `y` then moves to `y + F(y)`: bilinear between the
+grid points, the value of the edge outside. [`../common/moves.py`](../common/moves.py) does all of this, and the inverse.
 
 ### Limits
 

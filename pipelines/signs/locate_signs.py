@@ -5,7 +5,7 @@
 SCENE holds `ingest/photos.csv` (GPS per frame) and the COLMAP models `scene/colmap/run/<models>/<k>/txt`
 (`--models`, default `sparse-relax`; models listed as `collapsed` in `models/gps_residual.json` are skipped); RUN is the output folder of detect_classify.py. Each model with at least
 20 frames is georeferenced as render_ground_ortho.py does it (levelled from the cameras, 2D similarity of the
-camera centres to GPS), then moved by its placement in `--shifts` (align_models.py: shift, or shift + rotation + scale; model name `m<k>`), so the
+camera centres to GPS), then moved by its placement in `--shifts` (align_models.py: shift, or shift + rotation + scale, and the field if there is one; model name `m<k>`), so the
 points match the aligned mosaic. Method and thresholds: README.md.
 """
 import argparse
@@ -102,8 +102,9 @@ for mdir in sorted((p for p in (PILOT / "scene/colmap/run" / args.models).iterdi
     for n in names:
         rot, _, c, _ = images[n]
         cl = level @ c
-        xy = move(s * r2 @ cl[:2] + t2)
-        poses[Path(n).stem] = (mdir.name, np.array([xy[0], xy[1], move.scale * s * cl[2]]), rot, level, s, move.rot @ r2, conv)
+        at = s * r2 @ cl[:2] + t2
+        xy = move(at)
+        poses[Path(n).stem] = (mdir.name, np.array([xy[0], xy[1], move.scale * s * cl[2]]), rot, level, s, move.turn(at) @ r2, conv)
 
 
 def ray(frame, u, v, w, h):

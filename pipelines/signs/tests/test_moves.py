@@ -8,7 +8,7 @@ import numpy as np
 
 PIPE = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(PIPE), str(PIPE / "signs")]
-from common.moves import ModelMove  # noqa: E402
+from common.moves import Field, ModelMove  # noqa: E402
 from v2 import crossmodel as xm  # noqa: E402
 from v2.poses import Model  # noqa: E402
 
@@ -22,6 +22,37 @@ def test_shift_only_is_exact_and_inverse_undoes():
     t = ModelMove.from_entry(ENTRY)
     assert not t.rigid and np.allclose(t.inverse(t(XY)), XY)
     assert ModelMove.from_entry({}).rigid
+
+
+def field():
+    xx, yy = np.meshgrid(np.arange(6) * 20.0, np.arange(7) * 20.0)
+    return {"origin": [-40.0, -40.0], "step": 20.0, "dx": (0.008 * xx).tolist(), "dy": (1.0 - 0.006 * xx + 0.003 * yy).tolist()}
+
+
+def test_field_comes_after_the_transform_and_inverse_undoes():
+    t, f = ModelMove.from_entry(ENTRY), ModelMove.from_entry({**ENTRY, "field": {**field(), "good": [[1]]}})
+    y = t(XY)
+    want = y + np.column_stack([0.008 * (y[:, 0] + 40), 1.0 - 0.006 * (y[:, 0] + 40) + 0.003 * (y[:, 1] + 40)])
+    inside = ((y > -40) & (y < [60, 80])).all(1)
+    assert inside.any() and np.allclose(f(XY)[inside], want[inside]) and not f.rigid
+    many = np.random.default_rng(0).uniform(-150, 150, (500, 2))   # also outside the grid
+    assert np.abs(f.inverse(f(many)) - many).max() < 1e-4
+    assert np.allclose(f(XY[0]), f(XY)[0]) and np.allclose(f.inverse(XY[0]), f.inverse(XY)[0])   # one point like many
+
+
+def test_field_turns_directions():
+    f = ModelMove.from_entry({**ENTRY, "field": field()})
+    at = np.array([5.0, 3.0])
+    a, b = f(at + [0.5, 0]) - f(at - [0.5, 0]), f(at + [0, 0.5]) - f(at - [0, 0.5])
+    mean = (np.arctan2(a[1], a[0]) + np.arctan2(-b[0], b[1])) / 2
+    turn = f.turn(at)
+    assert abs(np.arctan2(turn[1, 0], turn[0, 0]) - mean) < 2e-4 and f.turn(XY).shape == (3, 2, 2)
+    assert ModelMove.from_entry(ENTRY).turn(XY) is not None and ModelMove.from_entry(ENTRY).turn(XY).shape == (2, 2)
+
+
+def test_zero_field_changes_nothing():
+    z = {**field(), "dx": [[0.0] * 6] * 7, "dy": [[0.0] * 6] * 7}
+    assert np.array_equal(ModelMove.from_entry({**ENTRY, "field": z})(XY), ModelMove.from_entry(ENTRY)(XY))
 
 
 def test_same_placement_as_align_models():

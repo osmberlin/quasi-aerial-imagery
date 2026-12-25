@@ -105,7 +105,8 @@ bs=[rasterio.open(f).bounds for f in sys.argv[1:]]
 print(min(b.left for b in bs),min(b.bottom for b in bs),max(b.right for b in bs),max(b.top for b in bs))" $models))
     mkdir -p $W/ref; [ -f $W/ref/dop20.tif ] || $PY $PL/evaluate/fetch_lgl_dop.py --crs $CRS --bbox $B[1] $B[2] $B[3] $B[4] ${=DOP_ARGS} --output $W/ref/dop20.part.tif
     [ -f $W/ref/dop20.tif ] || mv $W/ref/dop20.part.tif $W/ref/dop20.tif
-    MIN_FREE_GB=8 $N $G $W/run-align $PY $PL/5-export/align_models.py --models ${models:h:h} --reference $W/ref/dop20.tif --out $W/aligned --method similarity
+    GDAL_CACHEMAX=256 MAX_RSS_MB=6500 MIN_FREE_GB=8 $N $G $W/run-align $PY $PL/5-export/align_models.py --models ${models:h:h} --reference $W/ref/dop20.tif --out $W/aligned \
+      --method similarity --reference-field
   else
     say "no usable model of 20 images or more"; print "no usable COLMAP model of 20 images or more" > $W/SKIPPED.txt
   fi ;;
