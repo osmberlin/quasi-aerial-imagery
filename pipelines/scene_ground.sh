@@ -106,7 +106,7 @@ export_patches() {  # export_patches <folder> <args...>: JOBS parts of the frame
   [ $fail = 0 ] || { say "patch export failed (see $OUT/run-${dir:t}-*/)"; return 1; }
 }
 coregister() {  # coregister <round> <patches>
-  env $GV $G $OUT/run-coreg$1 $P $HERE/4-ground/coregister_frames.py --method $COREG --labels $LABELS --jobs $JOBS $2 $OUT/offsets_delta$1.json
+  env $GV $G $OUT/run-coreg$1 $P $HERE/4-ground/coregister_frames.py --method $COREG --camera-height $HEIGHT --labels $LABELS --jobs $JOBS $2 $OUT/offsets_delta$1.json
   $P - $OUT/offsets.tmp.json $OUT/offsets_delta$1.json <<'PYEOF'
 import json, sys
 tot = json.load(open(sys.argv[1])); d = json.load(open(sys.argv[2]))
