@@ -63,12 +63,13 @@ Each scene writes only below its own folder; nothing is shared between scenes.
 Every heavy step runs under [`common/guarded_run.sh`](common/guarded_run.sh). It logs memory, swap
 and disk every 5 s to `<log dir>/monitor.log`, keeps the Mac awake and kills the command (exit code 99)
 when a limit is crossed: `MAX_RSS_MB`, `MIN_AVAIL_MB`, `MAX_SWAP_GROWTH_MB`, `MIN_FREE_GB`. Run one heavy
-job at a time; a run without limits once froze the machine (R-083).
+job at a time; a run without limits once froze the machine (R-083). On Linux it also respects the memory limit of a
+container and counts a kill by the kernel as a crossed limit (R-285).
 
 ## Tests
 
 ```bash
-for d in 1-ingest 2-masks/segment 4-ground 5-export chain signs; do
+for d in 1-ingest 2-masks/segment 4-ground 5-export chain common signs; do
   pipelines/.venv/bin/python -m pytest -q pipelines/$d/tests; done
 pipelines/3-poses/global/.venv/bin/python -m pytest -q pipelines/3-poses/global/tests
 cd pipelines/2-masks/helmet-mask && .venv/bin/python -m pytest -q tests
