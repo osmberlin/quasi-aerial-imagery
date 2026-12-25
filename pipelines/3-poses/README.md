@@ -22,6 +22,12 @@ frames, points and the mean reprojection error. Feature extraction and matching 
 once from the photo pairs and GPS. It places more photos and is faster on sections of more than a thousand photos (D-159,
 R-271). [`../chain/`](../chain/README.md) uses it; `run_scene.sh` still uses the mapper. It needs its own environment.
 
+## Clouds: `drop_sky_matches.py`
+
+[`drop_sky_matches.py`](drop_sky_matches.py) copies the database without the matches that lie in the sky, using the semantic labels.
+The angle of the feature mask (`SKY_ELEV`) is not enough for video under textured clouds, and less so when the camera sits askew.
+The chain runs it with `SKY_FROM_LABELS=1`; the labels are then needed for all frames, not only for the placed ones.
+
 ## Settings (environment)
 
 | Variable | Default | What |
