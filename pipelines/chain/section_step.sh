@@ -87,8 +87,9 @@ poses)
   [ -f $RUN/.features_done ] || { MAX_RSS_MB=5000 MIN_FREE_GB=8 $N $G $RUN/features colmap feature_extractor --database_path $RUN/database.db --image_path $FR \
     --ImageReader.camera_model EQUIRECTANGULAR --ImageReader.single_camera 1 --ImageReader.camera_mask_path $SC/colmap/feature_mask.png \
     --FeatureExtraction.use_gpu 0 --FeatureExtraction.num_threads $THREADS --FeatureExtraction.max_image_size 3200 --SiftExtraction.first_octave 0; touch $RUN/.features_done; }
+  # a fixed seed: the same photos give the same poses (R-299)
   [ -f $RUN/.matches_done ] || { MAX_RSS_MB=5000 MIN_FREE_GB=8 $N $G $RUN/matching colmap spatial_matcher --database_path $RUN/database.db --FeatureMatching.use_gpu 0 \
-    --FeatureMatching.num_threads $THREADS --SpatialMatching.max_distance 45 --SpatialMatching.max_num_neighbors 60; touch $RUN/.matches_done; }
+    --FeatureMatching.num_threads $THREADS --TwoViewGeometry.random_seed 0 --SpatialMatching.max_distance 45 --SpatialMatching.max_num_neighbors 60; touch $RUN/.matches_done; }
   # EXIF can give priors in two coordinate systems; keep the common one
   sqlite3 $RUN/database.db "delete from pose_priors where (select count(distinct coordinate_system) from pose_priors)=2 and coordinate_system=(select coordinate_system from pose_priors group by 1 order by count(*) asc limit 1);"
   [ -d $W/models ] && mv $W/models $W/models.before-$(date +%Y%m%d-%H%M%S)  # renders of an earlier reconstruction
@@ -97,7 +98,7 @@ poses)
     segment
     DB=$RUN/database-without-sky.db
     [ $RUN/.sky_done -nt $RUN/database.db ] || { $PY $PL/3-poses/drop_sky_matches.py $RUN/database.db $SC/labels $DB | tee $RUN/without-sky.json
-      MAX_RSS_MB=5000 MIN_FREE_GB=8 $N $G $RUN/verify colmap geometric_verifier --database_path $DB --num_threads $THREADS; touch $RUN/.sky_done; }
+      MAX_RSS_MB=5000 MIN_FREE_GB=8 $N $G $RUN/verify colmap geometric_verifier --database_path $DB --num_threads $THREADS --TwoViewGeometry.random_seed 0; touch $RUN/.sky_done; }
   fi
   if [ $POSES = mapper ]; then
     rm -rf $RUN/sparse; mkdir -p $RUN/sparse
