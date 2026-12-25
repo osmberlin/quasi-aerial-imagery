@@ -8,7 +8,7 @@
 # many sections and decides what may run side by side.
 # <config> is a zsh file that sets: DS (dataset root, holds sections/<id>/), TABLE (csv: section_id, source_path,
 # serial), SOURCE (root of source_path), ARCH (archive root), MASK (static helmet mask), CRS, and optionally
-# CAMERA_HEIGHT, WIDTH, GSD, RENDER_ARGS, DOP_ARGS.
+# CAMERA_HEIGHT, CAMERA_HEIGHTS (single cameras, e.g. 8979=1.805), WIDTH, GSD, RENDER_ARGS, DOP_ARGS.
 # Environment: THREADS (COLMAP), JOBS (ingest workers, render lanes), NICE.
 # Exit codes: 0 done, 75 another process works on this section, 78 a tool or path is missing, 99 stopped by the
 # watchdog, else the code of the failed command.
@@ -18,7 +18,7 @@ case "${1:-}" in -h|--help|"") sed -n '2,/^case /p' $0 | sed '$d' | sed 's/^# \{
 set -eu -o pipefail
 CONFIG=${1:A}; SEC=$2; STEP=$3
 HERE=${0:A:h}; PL=${HERE:h}; REPO=${PL:h}
-CAMERA_HEIGHT=1.95; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6 --samples 3"; DOP_ARGS="--margin 20 --max-pixels 200000000"
+CAMERA_HEIGHT=1.95; CAMERA_HEIGHTS=; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6 --samples 3"; DOP_ARGS="--margin 20 --max-pixels 200000000"
 source $CONFIG
 export ORTHO_CRS=$CRS
 PY=$PL/.venv/bin/python; GLOBAL=$PL/3-poses/global/.venv/bin/python; SEG=$PL/2-masks/segment/.venv/bin/python; G=$PL/common/guarded_run.sh
@@ -83,7 +83,7 @@ ground)
     [ -f $S/ground/ground_twoband.tif ] && [ -f $S/ground/cars.geojson ] && { (( ok += 1 )); continue; }
     mkdir -p $S/colmap/run/sparse
     ln -sfn $m $S/colmap/run/sparse/0; ln -sf $SC/colmap/helmet_mask.png $S/colmap/helmet_mask.png
-    render() { GPS_CACHE=$W/gps.json GSD=$GSD JOBS=$JOBS LABELS=$SC/labels RENDER_MASK_DIR=$SC/masks-rig RENDER_ARGS=$RENDER_ARGS \
+    render() { CAMERA_HEIGHTS=$CAMERA_HEIGHTS GPS_CACHE=$W/gps.json GSD=$GSD JOBS=$JOBS LABELS=$SC/labels RENDER_MASK_DIR=$SC/masks-rig RENDER_ARGS=$RENDER_ARGS \
       COREG=verified ROUNDS=$1 $N $PL/scene_ground.sh $S $FR $CAMERA_HEIGHT $S/ground < /dev/null >> $S/ground.log 2>&1; }
     # a watchdog stop (memory, disk) is not a property of the model: stop here and continue later
     rc=0; render 1 || rc=$?

@@ -13,15 +13,23 @@ camera moves its picture of the ground by an amount that grows with the distance
    (shift, heading error, height error, roll/pitch error), maximising the sum of the surfaces at s_b(p) - s_a(p) minus a
    pull of every parameter to 0 (SIGMA). Because each photo is pulled to 0 on its own, a chain of pairs cannot carry a
    street away. A surface never goes below 0, so one wrong pair has a limited vote.
+   The scale is common(camera) + own(photo), camera = file name up to the first "_": a camera that rides higher or lower than
+   the renderer's --camera-height(s) is wrong in the same way in all its photos, which the pull on each photo would hide. The common part has
+   a weak pull (SIGMA_COMMON) and is used for all photos of the camera, but only if at least MIN_COMMON of them pass the
+   check below without it, the common parts together clearly improve the held-out score (COMMON_Z, COMMON_SHARE), and the
+   camera's own pairs do not lose.
+   Where photos of two cameras cover the same street, the renderer's ground is the mean of both, so there the common part
+   of each mixes both heights: read a camera's height from models with that camera alone and give it to the renderer
+   (--camera-heights). The patch index hands those heights on, and the info file reports metres from them.
 3. Check: the solution of one half of the blocks (chequered) is scored on the other half and vice versa. A photo whose
    held-out gain, summed over its pairs, is below --min-gain keeps its position, and so does one that would move the
-   ground by more than --max-shift-m at 5 m; the rest are solved again.
+   ground by more than --max-shift-m at 5 m; the rest are solved again. Both look at the photo's own part only.
 --control replaces every pair by a copy displaced 1.8-3.5 m along the road: the share of photos that pass there is the
-false-match rate (about one in five at the default --min-gain 0.5, one in ten at 1.5; those photos have weak evidence and move
-little). Straight lines still fit after such a displacement, so it is rather too high than too low.
+false-match rate: at --min-gain 0.5 one photo in five where a street was ridden once, up to 45 % where it was ridden often
+(more pairs per photo). Straight lines still fit after such a displacement, so it is rather too high than too low.
 
 Output per photo: [east, north, rot, scale, q_east, q_north] with s(p) = (east, north) + rot * perp(r) + scale * r + r (r . q),
-the six-value form of the renderer's --frame-offsets; [0, 0] for photos that stay.
+the six-value form of the renderer's --frame-offsets; [0, 0] (or only the common scale) for photos that stay.
 """
 from __future__ import annotations
 
@@ -36,7 +44,7 @@ from scipy.ndimage import gaussian_filter
 from scipy.optimize import minimize
 from scipy.spatial import cKDTree
 
-from render_ground_ortho import GROUND_FOR_RANGE, GROUND_NAMES_FOR_RANGE, LABEL_GROUPS
+from render_ground_ortho import GROUND_FOR_RANGE, GROUND_NAMES_FOR_RANGE, LABEL_GROUPS, camera_of
 
 RANGE_M = 7.0            # cells used around each camera
 PAIR_M = (0.2, 9.0)      # distance between the cameras of a pair
@@ -45,6 +53,11 @@ SEARCH_M = 0.6
 MIN_PAIR_M2, MIN_BLOCK_M2 = 2.0, 0.25
 KAPPA = 1.5              # independent samples per m2; higher values make the two halves of a pair contradict each other
 HEIGHT_M = 1.95          # only shapes the pull of the tilt terms
+SIGMA_COMMON, MIN_COMMON = 0.05, 20  # scale shared by the photos of one camera: its pull, and photos needed for it
+# It is used if it improves the held-out score by COMMON_Z[0] standard errors, or by COMMON_Z[1] and it alone, without any own
+# part, raises the likelihood of held-out blocks by COMMON_SHARE. Displaced pairs reached 4.5 and 0.06, or 2.3 and 0.23.
+COMMON_Z, COMMON_SHARE = (6.0, 2.0), 0.3
+SCAN = np.arange(-15, 16) / 100
 SIGMA = np.array([0.1, 0.1, 0.006, 0.025, 0.005, 0.005])  # m, m, rad, height error / height, rad, rad
 SMOOTH_M = (0.125, 0.06, 0.03)  # blur of the surfaces, coarse to fine
 FOLD = np.array([1, 0, 1, 0, 1, 0], bool)
@@ -162,8 +175,10 @@ def lookup(surf, d, gsd):
 class Network:
     """The blocks of all pairs: solve for the photos, score a solution."""
 
-    def __init__(self, cams, gsd, a, b, surf, pos):
+    def __init__(self, cams, gsd, a, b, surf, pos, camera=None):
+        """camera: number of the camera (0, 1, ...) of each photo; None: one camera."""
         self.n, self.gsd = len(cams), gsd
+        self.camera = np.zeros(self.n, int) if camera is None else camera
         self.block = np.tile(np.arange(6), len(a))
         self.a, self.b, self.surf = np.repeat(a, 6), np.repeat(b, 6), surf.reshape(-1, *surf.shape[2:])
         pos = pos.reshape(-1, 2)
@@ -173,32 +188,91 @@ class Network:
     def shift(self, x, m):
         return np.einsum("mck,mk->mc", self.bb[m], x[self.b[m]]) - np.einsum("mck,mk->mc", self.ba[m], x[self.a[m]])
 
-    def solve(self, mask, free):
-        m, sig = np.nonzero(mask & self.used)[0], SIGMA * free[:, None]
-        x = np.zeros(self.n * 6)
+    def scan(self, mask, common):
+        """Start value of the common scales: the best ones without any own part, on a grid, one camera after the other.
+
+        The likelihood over this one number has a single clear hill, while the joint solution started at 0 can end beside it."""
+        m, scale = np.nonzero(mask & self.used)[0], np.zeros(len(common))
+        surf = gaussian_filter(self.surf[m], (0, SMOOTH_M[1] / self.gsd, SMOOTH_M[1] / self.gsd), mode="nearest")
+        cams = np.nonzero(common)[0]
+        for _ in range(3 if len(cams) > 1 else 1):
+            for c in cams:
+                val = []
+                for k in SCAN:
+                    scale[c] = k
+                    val.append(lookup(surf, self.shift(self.total(np.zeros((self.n, 6)), scale), m), self.gsd)[0].sum() - (k / SIGMA_COMMON) ** 2 / 2)
+                scale[c] = SCAN[int(np.argmax(val))]
+        return scale
+
+    def solve(self, mask, free, common):
+        """Own part per photo (0 where free is 0) and scale per camera (0 where common is False)."""
+        m, sig, groups = np.nonzero(mask & self.used)[0], SIGMA * free[:, None], len(common)
+        # a common scale collects the gradient of all its photos: in units of 1 / sqrt(photos) the steps fit both parts
+        weight = 1 / np.sqrt(np.maximum(np.bincount(self.camera, minlength=groups), 1))
+        sig_common, pull = SIGMA_COMMON * common * weight, np.concatenate([np.ones(self.n * 6), weight ** 2])
+        x = np.zeros(self.n * 6 + groups)
+        if common.any():
+            x[-groups:] = self.scan(mask, common) / (SIGMA_COMMON * weight)
         for smooth in SMOOTH_M:
             surf = gaussian_filter(self.surf[m], (0, smooth / self.gsd, smooth / self.gsd), mode="nearest")
 
             def cost(x):
-                val, grad = lookup(surf, self.shift(x.reshape(-1, 6) * sig, m), self.gsd)
+                total = self.total(x[:-groups].reshape(-1, 6) * sig, x[-groups:] * sig_common)
+                val, grad = lookup(surf, self.shift(total, m), self.gsd)
                 g = np.zeros((self.n, 6))
                 np.add.at(g, self.b[m], np.einsum("mck,mc->mk", self.bb[m], grad))
                 np.add.at(g, self.a[m], -np.einsum("mck,mc->mk", self.ba[m], grad))
-                return 0.5 * (x @ x) - val.sum(), x - (g * sig).ravel()
-            x = minimize(cost, x, jac=True, method="L-BFGS-B", options={"maxiter": 300}).x
-        return x.reshape(-1, 6) * sig
+                g_common = np.bincount(self.camera, g[:, 3], groups) * sig_common
+                return 0.5 * (pull * x @ x) - val.sum(), pull * x - np.concatenate([(g * sig).ravel(), g_common])
+            found = minimize(cost, x, jac=True, method="L-BFGS-B", options={"maxiter": 300})
+            if found.nit == 0:  # the surfaces have edges at whole cells, such as shift 0, where the first step can fail
+                nudge = np.random.default_rng(0).normal(0, 0.02, len(x))
+                found = minimize(cost, x + nudge, jac=True, method="L-BFGS-B", options={"maxiter": 300})
+            x = found.x
+        return x[:-groups].reshape(-1, 6) * sig, x[-groups:] * sig_common
 
-    def heldout_gain(self):
-        """Per photo: gain in log-likelihood on the half of the blocks that its solution did not see, both ways."""
-        gain, free = np.zeros(self.n), np.ones(self.n)
+    def total(self, own, common):
+        x = own.copy()
+        x[:, 3] += common[self.camera]
+        return x
+
+    def heldout(self, common):
+        """Log-likelihood of every block under the solution of the other half of the blocks: complete, and common part only;
+        and the common scales that each half found."""
+        halves = []
+        full, base = np.zeros(len(self.a)), np.zeros(len(self.a))
         for fold in (FOLD, ~FOLD):
-            x = self.solve(fold[self.block], free)
+            own, scale = self.solve(fold[self.block], np.ones(self.n), common)
+            halves.append(scale)
             m = np.nonzero(~fold[self.block] & self.used)[0]
             surf = gaussian_filter(self.surf[m], (0, SMOOTH_M[-1] / self.gsd, SMOOTH_M[-1] / self.gsd), mode="nearest")
-            d = self.shift(x, m)
-            g = lookup(surf, d, self.gsd)[0] - lookup(surf, 0 * d, self.gsd)[0]
-            gain += np.bincount(self.a[m], g, self.n) + np.bincount(self.b[m], g, self.n)
-        return gain
+            full[m] = lookup(surf, self.shift(self.total(own, scale), m), self.gsd)[0]
+            base[m] = lookup(surf, self.shift(self.total(0 * own, scale), m), self.gsd)[0]
+        return full, base, np.array(halves)
+
+    def check(self, min_gain, use_common=True):
+        """Held-out gain of each photo's own part, and which cameras get a common scale."""
+        per_photo = lambda v: np.bincount(self.a, v, self.n) + np.bincount(self.b, v, self.n)
+        common = np.zeros(self.camera.max() + 1, bool)
+        full, base, _ = self.heldout(common)
+        gain = per_photo(full - base)
+        if not use_common:
+            return gain, common, {}
+        tried = np.bincount(self.camera[gain >= min_gain], minlength=len(common)) >= MIN_COMMON
+        score = {}
+        if tried.any():
+            better = self.heldout(tried)
+            d = better[0] - full
+            z = lambda v: float(v.sum() / np.sqrt(max((v ** 2).sum(), 1e-9)))
+            win = z(d) >= COMMON_Z[0] or (z(d) >= COMMON_Z[1] and better[1].sum() >= (1 + COMMON_SHARE) * base.sum())
+            for c in np.nonzero(tried)[0]:  # together they must win clearly; a camera that loses by itself is left out
+                own = d[(self.camera[self.a] == c) | (self.camera[self.b] == c)]
+                score[int(c)] = float(own.sum()), z(own), better[2][:, c].tolist()
+                common[c] = win and own.sum() > 0
+            if common.any():
+                full, base, _ = better if (common == tried).all() else self.heldout(common)
+                gain = per_photo(full - base)
+        return gain, common, score
 
 
 def find_pairs(cams):
@@ -224,35 +298,46 @@ def run(args, index) -> int:
     keep = [k for k, f in enumerate(found) if f is not None]
     offsets, moved, linked = {name: [0.0, 0.0] for name in names}, np.zeros(n, bool), np.zeros(n, bool)
     info = {"method": "verified", "frames": n, "pairs": len(keep)}
+    cameras, camera = np.unique([camera_of(name) for name in names], return_inverse=True)
+    given = index.get("camera_heights", {})  # heights the patches were rendered with
+    metres = lambda c, k: round(given.get(c, given.get("default", args.camera_height)) / (1 + float(k)), 3)  # ground seen at 1 + k times the distance
     if keep:
         pairs = pairs[keep]
         linked[pairs] = True
-        net = Network(cams, gsd, pairs[:, 0], pairs[:, 1], np.stack([found[k][0] for k in keep]), np.stack([found[k][1] for k in keep]))
+        net = Network(cams, gsd, pairs[:, 0], pairs[:, 1], np.stack([found[k][0] for k in keep]), np.stack([found[k][1] for k in keep]), camera)
         del found
-        gain, every = net.heldout_gain(), np.ones(len(net.a), bool)
+        gain, common, score = net.check(args.min_gain, args.camera_scale)
+        every = np.ones(len(net.a), bool)
         moved = gain >= args.min_gain
         ring = np.array([[5 * np.cos(t), 5 * np.sin(t)] for t in np.arange(8) * np.pi / 4])
         reach = lambda x: np.hypot(*np.einsum("rck,nk->crn", basis(ring), x)).max(0)  # largest move of the ground 5 m away
         for _ in range(3):  # a photo that would go too far stays; the others are solved again without it
-            x = net.solve(every, moved.astype(float))
+            x, scale = net.solve(every, moved.astype(float), common)
             far = reach(x) > args.max_shift_m
             if not far.any():
                 break
             moved &= ~far
         x[~moved | far] = 0
         moved &= ~far
-        for i in np.nonzero(moved)[0]:
+        own, x = x, net.total(x, scale)
+        for i in np.nonzero(moved | common[camera])[0]:
             q = x[i, 4:] / HEIGHT_M
             offsets[names[i]] = [round(float(v), 4) for v in x[i, :2] + HEIGHT_M * x[i, 4:]] + [round(float(v), 6) for v in (*x[i, 2:4], *q)]
         # step between the photos of a pair at the middle between them, as the solution sees it
         mid = (cams[net.a] + cams[net.b])[::6] / 2
         step = np.einsum("mck,mk->mc", basis(mid - cams[net.b[::6]]), x[net.b[::6]]) - np.einsum("mck,mk->mc", basis(mid - cams[net.a[::6]]), x[net.a[::6]])
-        both = moved[net.a[::6]] | moved[net.b[::6]]
+        both = (moved | common[camera])[pairs].any(1)
         pct = lambda v, q: [round(float(p), 4) for p in np.percentile(v, q)] if len(v) else None
         info |= {"heldout_gain_p10_p50_p90": pct(gain[linked], [10, 50, 90]),
-                 "photo_move_at_5m_p50_p90_max": pct(reach(x)[moved], [50, 90, 100]),
+                 "photo_move_at_5m_p50_p90_max": pct(reach(own)[moved], [50, 90, 100]),
                  "pair_step_removed_m_p50_p90": pct(np.hypot(*step[both].T), [50, 90]),
-                 "height_error_share_p50_abs": pct(np.abs(x[moved, 3]), [50])}
+                 "own_scale_p25_p50_p75": pct(own[moved, 3], [25, 50, 75]),
+                 "cameras": {str(c) or "all": {
+                     "photos": int((camera == k).sum()), "corrected": int(moved[camera == k].sum()), "common_scale": round(float(scale[k]), 4),
+                     "rendered_with_m": metres(c, 0), "height_m": metres(c, scale[k]),
+                     "tested": {"gain": round(score[k][0], 1), "z": round(score[k][1], 1),  # two halves of the blocks, also if not used
+                                "height_m_halves": [metres(c, v) for v in score[k][2]]} if k in score else None}
+                     for k, c in enumerate(cameras)}}
     info |= {"photos_with_pairs": int(linked.sum()), "photos_corrected": int(moved.sum())}
     if args.control:
         info["control"] = "pairs displaced on purpose: photos_corrected / photos_with_pairs is the false-match rate"

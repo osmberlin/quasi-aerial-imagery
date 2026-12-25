@@ -98,6 +98,11 @@ def main() -> int:
     ap.add_argument("--labels", type=Path, help="verified: label folder of the export; only cells labelled as ground are compared")
     ap.add_argument("--min-gain", type=float, default=0.5,
                     help="verified: log-likelihood a frame must gain on cells its solution did not see, else it stays unchanged")
+    ap.add_argument("--camera-height", type=float, default=1.95, help="verified: height the patches were rendered with (m), for the "
+                                                                    "height per camera in the info file; patches rendered with "
+                                                                    "--camera-heights bring their own")
+    ap.add_argument("--camera-scale", action=argparse.BooleanOptionalAction, default=True,
+                    help="verified: allow one common height correction per camera (file name before the first _)")
     ap.add_argument("--control", action="store_true", help="verified: use deliberately displaced pairs, to measure the false-match rate")
     args = ap.parse_args()
 

@@ -37,6 +37,7 @@ say() { echo "=== $(date '+%F %T') $*" | tee -a $LOG; }
 MODEL=$SCENE/colmap/run/sparse/0
 MASK=$(ls $SCENE/colmap/helmet_mask.png 2>/dev/null || true)
 BASEARGS=(--model $MODEL --images $FRAMES --camera-height $HEIGHT)
+[ -n "${CAMERA_HEIGHTS:-}" ] && BASEARGS+=(--camera-heights $CAMERA_HEIGHTS)  # "8979=1.805,6340=1.95": camera = photo name up to the first _
 [ -n "$MASK" ] && BASEARGS+=(--mask $MASK)
 [ -n "${GROUND_MODEL:-}" ] && BASEARGS+=(--ground-model ${GROUND_MODEL:A})
 [ -n "${ORTHO_CRS:-}" ] && BASEARGS+=(--crs $ORTHO_CRS)

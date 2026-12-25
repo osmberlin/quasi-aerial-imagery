@@ -277,8 +277,31 @@ def _exif_gps(image_dir: Path) -> dict[str, tuple[float, float]]:
     }
 
 
-def camera_height_in_model_units(images, points) -> tuple[float, dict]:
+def parse_camera_heights(text: str) -> dict[str, float]:
+    """--camera-heights value: '8979=1.805,6340=1.95' -> {camera: metres}; an empty text gives {}."""
+    out = {}
+    for item in filter(None, (t.strip() for t in text.split(","))):
+        key, _, value = item.partition("=")
+        try:
+            metres = float(value)
+        except ValueError:
+            metres = math.nan
+        if not key or key in out or not 0 < metres < 100:
+            raise argparse.ArgumentTypeError(f"expected CAMERA=METRES,... with each camera once, got {text!r}")
+        out[key] = metres
+    return out
+
+
+def camera_of(name: str) -> str:
+    """Camera of a photo: its file name up to the first '_'; '' for names without one."""
+    head, sep, _ = Path(name).name.partition("_")
+    return head if sep else ""
+
+
+def camera_height_in_model_units(images, points, ratio=None) -> tuple[float, dict]:
     """Distance from the cameras down to the ground in model units, from the sparse points.
+
+    `ratio`: height of each camera (in the order of `images`) relative to the one that is returned; None: all the same.
 
     Expects a levelled model. Nothing lies below the ground, so among the points close to a camera
     the ground is the far end of the distribution of (camera z - point z); the 97th percentile is
@@ -291,18 +314,21 @@ def camera_height_in_model_units(images, points) -> tuple[float, dict]:
     dist, idx = cKDTree(centres[:, :2]).query(pts[:, :2])
     drop = centres[idx, 2] - pts[:, 2]
     near = (dist < 1.5 * step) & (drop > 0.05 * step)
+    if ratio is not None:
+        drop = drop / ratio[idx]
     height = float(np.percentile(drop[near], 97))
     return height, {"points_used": int(near.sum()), "median_frame_step_model": round(step, 4),
                     "drop_percentiles_50_75_90_97": [round(float(x), 4) for x in np.percentile(drop[near], [50, 75, 90, 97])]}
 
 
-def reference_xy(images, points, names, image_dir: Path, no_gps: bool, camera_height: float, crs_override: str | None = None):
+def reference_xy(images, points, names, image_dir: Path, no_gps: bool, camera_height: float, crs_override: str | None = None,
+                 height_ratio=None):
     """Target XY for the camera centres: scene CRS from EXIF GPS, or local metres without GPS.
 
     The scene CRS is `crs_override` / env ORTHO_CRS, else the UTM zone at the median GPS position.
 
     Without GPS the model has no scale; it is set so that the cameras are `camera_height` above the
-    ground found in the sparse points. Returns (names, target_xy, crs or None, info).
+    ground found in the sparse points (`height_ratio`: see camera_height_in_model_units). Returns (names, target_xy, crs or None, info).
     """
     if not no_gps:
         gps = exif_gps(image_dir)
@@ -312,7 +338,7 @@ def reference_xy(images, points, names, image_dir: Path, no_gps: bool, camera_he
         crs = resolve_crs(lon_med, lat_med, crs_override)
         to_utm = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
         return names, np.array([to_utm.transform(gps[n][1], gps[n][0]) for n in names]), crs, {"georeference": "EXIF GPS", "crs": crs}
-    h_model, info = camera_height_in_model_units(images, points)
+    h_model, info = camera_height_in_model_units(images, points, height_ratio)
     scale = camera_height / h_model
     names = sorted(names)
     info |= {"georeference": "none (local metres)", "scale_from_camera_height": round(scale, 5),
@@ -411,11 +437,12 @@ def robust_offset(d: np.ndarray, ok: np.ndarray, max_rounds: int = 3):
     return off, keep, d - off
 
 
-def level_to_dem(centres: np.ndarray, utm: np.ndarray, dem: Dem, camera_height: float, shift=(0.0, 0.0),
+def level_to_dem(centres: np.ndarray, utm: np.ndarray, dem: Dem, camera_height, shift=(0.0, 0.0),
                  fit_tilt: bool = True, max_iter: int = 12) -> dict:
     """Vertical relation between a model and a DEM from the camera centres.
 
-    The cameras are `camera_height` above the ground, so their elevation is DEM(xy) + camera_height.
+    The cameras are `camera_height` (one value, or one per camera) above the ground, so their elevation is
+    DEM(xy) + camera_height.
     `centres` are model centres (Z roughly up), `utm` their scene-CRS XY (GPS); the DEM is sampled at
     camera xy + shift. With fit_tilt the model is also rotated about horizontal axes until
     scale * Z + offset matches that elevation (model Z becomes truly vertical); the 2D similarity is
@@ -464,7 +491,7 @@ def level_to_dem(centres: np.ndarray, utm: np.ndarray, dem: Dem, camera_height: 
             "keep": keep, "ok": ok, "residual": res, "cam_xy": cam_xy, "z_m": scale * c[:, 2], "info": info}
 
 
-def dem_spread(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height: float, shifts: np.ndarray,
+def dem_spread(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height, shifts: np.ndarray,
                use: np.ndarray, fit_tilt: bool) -> np.ndarray:
     """MAD (metres) of camera elevation - (DEM(xy + shift) + camera_height) for every shift (S, 2).
 
@@ -478,6 +505,8 @@ def dem_spread(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height: flo
     good = np.isfinite(samples).all(0)
     if good.sum() < 6:
         return np.full(len(shifts), np.nan)
+    if np.ndim(camera_height):
+        camera_height = camera_height[use][good]
     d = samples[:, good] + camera_height - z[good]
     rel = xy[good] - xy[good].mean(0)
     a = np.column_stack([np.ones(good.sum()), rel]) if fit_tilt else np.ones((good.sum(), 1))
@@ -485,7 +514,7 @@ def dem_spread(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height: flo
     return np.median(np.abs(res - np.median(res, axis=1, keepdims=True)), axis=1)
 
 
-def find_dem_shift(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height: float, use: np.ndarray,
+def find_dem_shift(dem: Dem, cam_xy: np.ndarray, z_m: np.ndarray, camera_height, use: np.ndarray,
                    fit_tilt: bool, radius: float = 6.0, step: float = 0.25) -> np.ndarray:
     """Horizontal shift (E, N) of the track against the DEM that minimises the elevation MAD (dem_spread).
 
@@ -617,6 +646,9 @@ def render(argv=None) -> int:
                     help="per-frame ERP masks DIR/<frame file name>.png (e.g. frame0904.jpg.png), white = usable; "
                          "a frame without its file uses --mask (counted and printed at the end)")
     ap.add_argument("--camera-height", type=float, default=2.0, help="metres above ground (helmet mount)")
+    ap.add_argument("--camera-heights", type=parse_camera_heights, default={}, metavar="CAMERA=M,...",
+                    help="heights of single cameras, e.g. 8979=1.805,6340=1.95 (camera = photo name up to the first _); "
+                         "--camera-height holds for all other photos. Written to the patch index and checked with --patches")
     ap.add_argument("--gsd", type=float, default=0.02, help="output pixel size in metres")
     ap.add_argument("--strip", type=float, default=4.0, help="render within this distance of the track, metres")
     ap.add_argument("--max-range", type=float, default=6.0, help="a frame only contributes within this ground distance")
@@ -742,8 +774,17 @@ def render(argv=None) -> int:
           f"camera height spread {level_info['camera_height_spread_std_m']} m")
 
     points = {k: level @ v for k, v in points.items()}
-    names, utm, crs, ref_info = reference_xy(images, points, list(images), args.images, args.no_gps, args.camera_height, args.crs)
+    height_of = lambda ns: np.array([args.camera_heights.get(camera_of(n), args.camera_height) for n in ns])
+    names, utm, crs, ref_info = reference_xy(images, points, list(images), args.images, args.no_gps, args.camera_height, args.crs,
+                                             height_of(images) / args.camera_height if args.camera_heights else None)
     centres = np.array([images[n][2] for n in names])
+    cam_height = height_of(names)  # metres, per photo; the ground under a camera is its z minus this
+    heights_used = {"default": args.camera_height, **args.camera_heights} if args.camera_heights else None
+    if heights_used:
+        photos = Counter((camera_of(n), float(h)) for n, h in zip(names, cam_height))
+        print("camera heights: " + ", ".join(f"{c or 'other names'} {h} m ({k} photos)" for (c, h), k in sorted(photos.items())))
+        if not known_up and len(set(cam_height)) > 1:
+            print("warning: this model has no true vertical; it is levelled by its camera centres as if all cameras rode equally high")
     print(ref_info)
     scale, rot2, trans2 = fit_similarity_2d(centres[:, :2], utm)
     resid = np.linalg.norm((scale * centres[:, :2] @ rot2.T + trans2) - utm, axis=1)
@@ -759,16 +800,16 @@ def render(argv=None) -> int:
         fit_tilt = args.level == "dem"
         auto_shift = args.dem_shift == "auto"
         shift = np.array(args.dem_shift, float) if isinstance(args.dem_shift, tuple) else np.zeros(2)
-        lev0 = level_to_dem(centres, utm, dem, args.camera_height, np.zeros(2), fit_tilt)  # before any shift
-        lev = lev0 if not shift.any() else level_to_dem(centres, utm, dem, args.camera_height, shift, fit_tilt)
+        lev0 = level_to_dem(centres, utm, dem, cam_height, np.zeros(2), fit_tilt)  # before any shift
+        lev = lev0 if not shift.any() else level_to_dem(centres, utm, dem, cam_height, shift, fit_tilt)
         if auto_shift:  # the tilt depends on the shift and the shift on the tilt: alternate until it settles
             for _ in range(5):
-                found = find_dem_shift(dem, lev["cam_xy"], lev["z_m"], args.camera_height, lev["keep"], fit_tilt)
+                found = find_dem_shift(dem, lev["cam_xy"], lev["z_m"], cam_height, lev["keep"], fit_tilt)
                 if np.linalg.norm(found - shift) < 0.03:
                     break
                 shift = found
-                lev = level_to_dem(centres, utm, dem, args.camera_height, shift, fit_tilt)
-        mad = lambda l, sh: float(dem_spread(dem, l["cam_xy"], l["z_m"], args.camera_height, np.array([sh]), l["keep"], fit_tilt)[0])
+                lev = level_to_dem(centres, utm, dem, cam_height, shift, fit_tilt)
+        mad = lambda l, sh: float(dem_spread(dem, l["cam_xy"], l["z_m"], cam_height, np.array([sh]), l["keep"], fit_tilt)[0])
         mad_before, mad_after = mad(lev0, np.zeros(2)), mad(lev, shift)
         above = lambda l, sh: l["z_m"] + l["offset"] - dem_sample(dem, l["cam_xy"] + sh)
         stats = lambda v: dict(zip(("p10", "median", "p90"), (round(float(x), 3) for x in np.nanpercentile(v, [10, 50, 90]))))
@@ -807,7 +848,7 @@ def render(argv=None) -> int:
         }
 
     cam_utm = scale * centres[:, :2] @ rot2.T + trans2
-    ground_z = centres[:, 2] - args.camera_height / scale  # model units
+    ground_z = centres[:, 2] - cam_height / scale  # model units
     if args.write_corrected_model:
         # sampling cell p+s from camera c equals sampling p from camera c-s (horizontal), so move each centre by -s
         offs = json.loads(args.frame_offsets.read_text())
@@ -937,14 +978,15 @@ def render(argv=None) -> int:
         cx_, cy_ = centres[:, 0] - centres[:, 0].mean(), centres[:, 1] - centres[:, 1].mean()
         terms = [np.ones_like(cx_), cx_, cy_] + ([cx_ * cx_, cx_ * cy_, cy_ * cy_] if args.ground_surface == "quadratic" else [])
         A = np.stack(terms, 1)
-        coef = np.linalg.lstsq(A, centres[:, 2], rcond=None)[0]
+        lens = centres[:, 2] - (cam_height - args.camera_height) / scale  # as if every camera were --camera-height above ground
+        coef = np.linalg.lstsq(A, lens, rcond=None)[0]
         for _ in range(3):  # robust: drop cameras far off the surface (stops, curbs)
-            res = centres[:, 2] - A @ coef
+            res = lens - A @ coef
             keep = np.abs(res) < 3 * max(np.median(np.abs(res)), 1e-6)
-            coef = np.linalg.lstsq(A[keep], centres[keep, 2], rcond=None)[0]
+            coef = np.linalg.lstsq(A[keep], lens[keep], rcond=None)[0]
         mean_xy = centres[:, :2].mean(0)
         surface = (coef, mean_xy)
-        print(f"ground surface {args.ground_surface}: camera residual std {float(np.std(centres[:, 2] - A @ coef)) * scale:.3f} m")
+        print(f"ground surface {args.ground_surface}: camera residual std {float(np.std(lens - A @ coef)) * scale:.3f} m")
     ground_grid = None
     if args.ground_model:
         g = np.load(args.ground_model)
@@ -1037,6 +1079,8 @@ def render(argv=None) -> int:
             sys.exit(f"{args.patches} was exported with another --gsd or --frame-offsets")
         if stored.get("samples", 1) != args.samples:
             sys.exit(f"{args.patches} was exported with another --samples")
+        if stored.get("camera_heights") != heights_used:
+            sys.exit(f"{args.patches} was exported with other --camera-heights")
         # position of this grid in the grid of the export; both lie on the same pixel lattice
         shift_x, shift_y = (e0 - stored["e0"]) / args.gsd, (stored["n1"] - n1) / args.gsd
         if max(abs(shift_x - round(shift_x)), abs(shift_y - round(shift_y))) > 0.01:
@@ -1343,6 +1387,8 @@ def render(argv=None) -> int:
                  "offsets": json.loads(args.frame_offsets.read_text()) if args.frame_offsets else {}}
         if args.samples > 1:
             index["samples"] = args.samples
+        if heights_used:
+            index["camera_heights"] = heights_used
         save = np.savez if args.gsd >= 0.04 else np.savez_compressed  # coarse patches are small: 1.6 MB per frame
         for i, win, patch, ok, d_cam in frame_patches():
             name = names[i]
@@ -1480,7 +1526,7 @@ def render(argv=None) -> int:
         "erp_convention": conv, "reprojection_px_median": round(reproj, 3),
         "utm_fit": {"scale": round(float(scale), 5), "gps_residual_mean_m": round(float(resid.mean()), 3),
                     "gps_residual_max_m": round(float(resid.max()), 3)},
-        "levelling": level_info, "reference": ref_info, "camera_height_m": args.camera_height, "gsd_m": args.gsd, "strip_m": args.strip,
+        "levelling": level_info, "reference": ref_info, "camera_height_m": args.camera_height, **({"camera_heights_m": heights_used} if heights_used else {}), "gsd_m": args.gsd, "strip_m": args.strip,
         "max_range_m": args.max_range, "min_range_m": args.min_range, "blend": args.blend,
         "size_px": [w_px, h_px], "coverage_in_strip": round(coverage, 4),
         "mean_frames_per_covered_pixel": round(float(count[count > 0].mean()), 2) if (count > 0).any() else 0,

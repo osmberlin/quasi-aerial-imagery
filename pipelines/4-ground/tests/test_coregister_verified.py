@@ -16,12 +16,15 @@ from test_patches import scene
 GSD, N = 0.05, 8
 
 
-def patches(folder, params, unrelated=()):
-    """Patches of N photos 5 m apart over one random ground; photo i shows cell p where the ground is at p - s_i(p)."""
+def patches(folder, params, unrelated=(), names=None, far=()):
+    """Patches of photos 5 m apart over one random ground; photo i shows cell p where the ground is at p - s_i(p).
+    far: photos moved away from the others, so they have no pairs."""
+    n = len(params)
+    names = names or [f"f{i}.jpg" for i in range(n)]
     rng = np.random.default_rng(0)
-    size = (400, 1100)
+    size = (400, 300 + 100 * n)
     ground = lambda: cv2.GaussianBlur(rng.normal(0, 1, size).astype(np.float32), (0, 0), 2) * 300 + 120
-    world, cams = ground(), np.array([[10 + 5.0 * i, 10 + 0.4 * (i % 2)] for i in range(N)])
+    world, cams = ground(), np.array([[10 + 5.0 * i, 10 + 0.4 * (i % 2)] for i in range(n)])
     folder.mkdir()
     index = {"gsd": GSD, "e0": 0.0, "n1": 20.0, "w": size[1], "h": size[0], "frames": {}, "offsets": {}}
     for i, c in enumerate(cams):
@@ -34,9 +37,11 @@ def patches(folder, params, unrelated=()):
         im = cv2.remap(src, mx.reshape(side, side).astype(np.float32), my.reshape(side, side).astype(np.float32), cv2.INTER_LINEAR)
         im = im + rng.normal(0, 4, im.shape)
         d = np.hypot(*rel.T).reshape(side, side)
-        np.savez(folder / f"f{i}.npz", patch=np.repeat(np.clip(im, 0, 255).astype(np.uint8)[..., None], 3, 2),
+        np.savez(folder / f"{Path(names[i]).stem}.npz", patch=np.repeat(np.clip(im, 0, 255).astype(np.uint8)[..., None], 3, 2),
                  ok=(d > 1.2) & (d < 8), d=np.clip(d * 10, 0, 255).astype(np.uint8))
-        index["frames"][f"f{i}.jpg"] = {"y0": y0, "x0": x0, "h": side, "w": side, "cam": list(map(float, c)), "mask": "none"}
+        away = 2000 if i in far else 0
+        index["frames"][names[i]] = {"y0": y0 + away, "x0": x0, "h": side, "w": side, "cam": [float(c[0]), float(c[1]) - away * GSD],
+                                     "mask": "none"}
     (folder / "index.json").write_text(json.dumps(index))
     return cams
 
@@ -84,6 +89,29 @@ def test_photos_without_neighbour_stay(tmp_path, monkeypatch):
     f.write_text(json.dumps(ix))
     off, info = solve(tmp_path, monkeypatch)
     assert off == {"f0.jpg": [0, 0]} and info["photos_corrected"] == 0
+
+
+def test_common_scale_of_a_camera_reaches_all_its_photos(tmp_path, monkeypatch):
+    rng = np.random.default_rng(3)
+    n = 27
+    params = rng.normal(0, 1, (n, 6)) * [0.03, 0.03, 0.002, 0.004, 0.001, 0.001]
+    params[:, 3] += 0.08
+    names = [f"77_{i:02d}.jpg" for i in range(n)]
+    patches(tmp_path / "p", params, names=names, unrelated=(5,), far=(26,))
+    off, info = solve(tmp_path, monkeypatch, "--camera-height", "2.0")
+    cam = info["cameras"]["77"]
+    assert abs(cam["common_scale"] - 0.08) < 0.01 and abs(cam["height_m"] - 2.0 / 1.08) < 0.02
+    assert off["77_26.jpg"] == off["77_05.jpg"] == [0, 0, 0, pytest.approx(cam["common_scale"], abs=1e-4), 0, 0]
+    assert abs(np.median([v[3] for v in off.values()]) - 0.08) < 0.01
+    off, info = solve(tmp_path, monkeypatch, "--no-camera-scale")
+    assert info["cameras"]["77"]["common_scale"] == 0 and off["77_26.jpg"] == [0, 0]
+
+
+def test_no_common_scale_without_a_height_error(tmp_path, monkeypatch):
+    params = np.random.default_rng(4).normal(0, 1, (24, 6)) * [0.05, 0.05, 0.003, 0.01, 0.002, 0.002]
+    patches(tmp_path / "p", params, names=[f"77_{i:02d}.jpg" for i in range(24)])
+    off, info = solve(tmp_path, monkeypatch)
+    assert abs(info["cameras"]["77"]["common_scale"]) < 0.01 and info["photos_corrected"] >= 22
 
 
 def test_renderer_offsets_with_2_3_and_6_values(tmp_path):

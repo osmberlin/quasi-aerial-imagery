@@ -42,7 +42,9 @@ many tiles in one process. `GPS_CACHE` keeps the EXIF positions of a frame folde
 `coregister_frames.py --method verified --labels <labels>` is for photos about 5 m apart, where the optical flow finds
 almost nothing. It keeps the whole correlation surface of six blocks per photo pair, solves shift, heading, height and tilt
 errors of all photos together, and corrects a photo only if that also raises the likelihood of blocks its solution did not
-see (`--min-gain`). One round is enough. `--control` measures the false-match rate on displaced pairs. It writes six values
+see (`--min-gain`). All photos of one camera (file name up to the first `_`) can share a height correction if it wins on
+held-out blocks; the info file reports the height per camera (pass `--camera-height`). Read it from a model with that camera
+alone: where two cameras cover one street, the renderer's ground mixes their heights. One round is enough. `--control` measures the false-match rate on displaced pairs. It writes six values
 per photo (`--frame-offsets` takes 2, 3 or 6). 2,200 photos take under a minute and 0.9 GB with 3 threads.
 
 Renders run in a grid of square tiles of about `TILE_M` metres (50) and are merged; tiles without track are skipped, a tile with its `.json` is kept on a restart, and each tile renders `TILE_MARGIN` metres (2) more than it keeps. `JOBS` tiles run side by side (default 1, 3 gives the same pixels 1.6 times faster on a free 24 GB Mac, R-221). Memory grows with the
@@ -55,6 +57,10 @@ Useful renderer options (pass them through `RENDER_ARGS`):
   strip the nearest frame still wins near the track, so the centre stays sharp.
 - `--wall-range M` (needs labels) — pixels not labelled as ground are used only within M metres, so
   walls and hedges do not stretch into rays (walked captures: `--max-range 15 --wall-range 6`, D-120).
+- `--camera-heights 8979=1.805,6340=1.95` — height above ground of single cameras (photo name up to the first `_`);
+  `--camera-height` holds for the rest. Needed when cameras at different heights cover one street: the ground between
+  photos is a mean over the three nearest cameras. `coregister_frames.py --method verified` measures the heights. Patches
+  record them, so export and render need the same ones, and the co-registration reads them from there.
 - `--samples N` — average N x N points per cell (default 1: the centre only). At 5 cm the photo is much finer than a cell
   near the camera, so one point gives speckled asphalt; 3 removes about half of it and gives the co-registration more to
   compare. Points on masked areas are left out, and vehicles are not mixed with ground. Patches record the value, so
