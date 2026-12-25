@@ -176,6 +176,14 @@ def claim_folder(out: Path, settings: dict) -> None:
     write_atomic(path, json.dumps(settings, indent=1))
 
 
+def best_device() -> str | None:
+    try:
+        import torch
+    except ModuleNotFoundError:  # the tests run without it; Segmenter needs it and says so
+        return None
+    return "cuda" if torch.cuda.is_available() else "mps" if torch.backends.mps.is_available() else "cpu"
+
+
 def parse_args(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("frames", type=Path)
@@ -195,8 +203,12 @@ def parse_args(argv=None):
     ap.add_argument("--names", nargs="*", help="only these frame file names")
     ap.add_argument("--names-file", type=Path, help="only the frame file names in this file, one per line")
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--device", default="mps")
+    ap.add_argument("--device", help="mps, cuda or cpu (default: the first one that is available)")
     args = ap.parse_args(argv)
+    if args.device is None:
+        args.device = best_device()
+    if args.device == "cpu":  # half precision is slower than full precision there, and a batch only takes more memory
+        args.dtype, args.batch = args.dtype or "fp32", args.batch or 1
     for key, value in PRESETS[args.preset].items():
         if getattr(args, key) is None:
             setattr(args, key, value)

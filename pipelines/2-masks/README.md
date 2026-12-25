@@ -28,7 +28,8 @@ uv venv --python 3.12 pipelines/2-masks/anonymise/.venv
 uv pip install --python pipelines/2-masks/anonymise/.venv/bin/python -r pipelines/2-masks/anonymise/requirements.txt
 ```
 
-Segmentation runs Mask2Former (Swin-L, Mapillary Vistas) on Apple Silicon (`--device mps`) or CUDA.
+Segmentation runs Mask2Former (Swin-L, Mapillary Vistas) on Apple Silicon, CUDA or the CPU; it takes what is there
+(`--device` overrides). On a CPU it runs at full precision, one view at a time: 9.9 s per frame with 4 cores (R-286).
 
 `segment_frames.py` cuts 5 views per frame by default (`--preset fast`: 90° wide, 30° down, half precision),
 which labels +12° to -71° elevation. `--preset baseline` gives the 8 views at full precision used until
