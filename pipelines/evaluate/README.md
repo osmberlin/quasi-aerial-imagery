@@ -9,7 +9,9 @@ What has been measured so far: [docs/learnings.md#accuracy](../../docs/learnings
 | [`kerb_reference.py`](kerb_reference.py) | kerb and marking lines of Berlin's Straßenbefahrung 2014 (open WFS): absolute distance, distance after a rigid fit, continuity along the kerb | Berlin |
 | [`register_to_reference.py`](register_to_reference.py) | one 2D similarity to the same kerb lines, checked on held-out blocks; writes registered copies (geotransform only) | Berlin |
 | [`reference_raster.py`](reference_raster.py) | draws reference lines into an RGBA overlay on the grid of an ortho, for the viewer | any GeoJSON |
-| [`fetch_ign_ortho.py`](fetch_ign_ortho.py) | IGN orthophoto (Géoplateforme WMS, 20 cm, Etalab 2.0) for the window of a scene, as a visual reference | France |
+| [`fetch_ign_ortho.py`](fetch_ign_ortho.py) | IGN orthophoto (Géoplateforme WMS, 20 cm, Etalab 2.0) for the window of a scene | France |
+| [`fetch_lgl_dop.py`](fetch_lgl_dop.py) | LGL-BW orthophoto (DOP20, open data WMS, 20 cm, dl-de/by-2-0), same options; the section chain uses it as the reference of its mosaics | Baden-Württemberg |
+| [`register_to_ortho.py`](register_to_ortho.py) | measures the shift of a ground image against an orthophoto block by block and fits one 2D similarity, checked on left-out blocks | any orthophoto raster |
 | [`compare_with_reference.py`](compare_with_reference.py) | any XYZ orthophoto: warps it onto our grid and writes a side-by-side JPEG | anywhere |
 | [`colmap_compare.py`](colmap_compare.py) | none, internal: stage times, GPS residual and camera centre differences of two COLMAP runs | anywhere |
 | [`route_compare.py`](route_compare.py) | none, internal: changed pixels, sharpness and seams of two ground images too large to load whole | anywhere |

@@ -9,6 +9,7 @@ Lörrach pilot Brombach, is R-251; the class rule is D-136, merging and groups D
 | [`run_section.sh`](run_section.sh) | one scene or section → `<section>/signs/` (the three steps below, resumable, detection under the watchdog); used as step `signs` of the Lörrach chain |
 | [`detect_classify.py`](detect_classify.py) | frames → `RUN/det/<frame>.json` (one per frame, resumable) and `RUN/crops/<frame>/<i>.jpg` |
 | [`locate_signs.py`](locate_signs.py) | detections + COLMAP models + GPS (+ per-model shifts) → `signs.geojson` |
+| [`locate_v2.py`](locate_v2.py) | detections of many sections → one layer for the whole survey with an uncertainty per sign, and a table of the photos that show it; see [README-v2.md](README-v2.md) |
 | [`overview_map.py`](overview_map.py) | layer + mosaic → `overview.svg`: each sign as its pictogram next to the street, code and id below, line to the point, a hull around each group |
 | [`contact_sheet.py`](contact_sheet.py) | layer → random sample of crops as one image + CSV for a hand check; agreement of the two classifiers |
 | [`merge_sections.py`](merge_sections.py) | the layers of several sections → one GeoJSON; the same sign in two overlapping sections (same code, < 3 m) becomes one point |
@@ -29,8 +30,8 @@ Lörrach pilot Brombach, is R-251; the class rule is D-136, merging and groups D
    the Panoramax classifier was right in 56 of 97 hand-checked disagreements, GTSIGN in 22.
 3. **Poses.** Every COLMAP model with at least 20 frames is georeferenced the way
    [`render_ground_ortho.py`](../4-ground/render_ground_ortho.py) does it (levelled from the cameras, 2D
-   similarity of the camera centres to GPS), then moved by its shift from
-   [`align_models.py`](../5-export/align_models.py), so the points sit on the aligned mosaic.
+   similarity of the camera centres to GPS), then moved by its placement from
+   [`align_models.py`](../5-export/align_models.py) (shift, rotation, scale and field, as far as present), so the points sit on the aligned mosaic.
 4. **Positions.** Rays of the same class in the same model are intersected pairwise: closest approach
    ≤ 0.6 m, 1.5 to 30 m from both cameras, at least 4° apart, −1.5 to +3.5 m relative to the camera.
    Intersections within 1 m form one sign; a lone ray that passes within 2.5 m of a sign of its class joins
@@ -67,7 +68,8 @@ Per box: `i`, `yaw` (view), `box` (view px), `det_conf`, `box_h_px`, `box_w_px`,
 
 ## Known limits (R-251)
 
-- About 80 % of the signs are right in a hand check; recall is not measured.
+- About 80 % of the signs are right in a hand check. Missing signs were counted only for the layer of `locate_v2.py`
+  (R-284).
 - Signs hung over the road on mast arms (350 at crossings, 3.8 to 5.1 m high) are placed less precisely
   (ray spread 0.7 to 1.6 m): they are seen mostly from ahead, so the rays are nearly parallel. A crossing on
   the main road in Brombach has at least 4 signs 350 (2 overhead, 2 on posts, checked in one frame); the

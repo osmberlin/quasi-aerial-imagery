@@ -52,7 +52,7 @@ agreeing signs on different poles. One robust adjustment gives each model a shif
   at zero.
 
 `tie_points.json` holds the tie points (`a` and `b` before any shift, `weight`, `residual_m`) and the shift, rotation and
-scale of each model. `align_models.py` does not read it yet.
+scale of each model. `align_models.py --method similarity --tie-points` can read it; the section chain does not use it.
 
 ## Output
 

@@ -10,7 +10,7 @@ but only for COLMAP. Why each mask is set the way it is: [docs/learnings.md#mask
 | Sky above 16° | inline in [`../3-poses/colmap_poses.sh`](../3-poses/colmap_poses.sh) (`SKY_ELEV`, D-116) | COLMAP only | `run_scene.sh` step 2 |
 | Semantic labels per frame (Mapillary Vistas) | [`segment/segment_frames.py`](segment/segment_frames.py) | the masks below; vehicles and people excluded from the ground image | `scene_ground.sh` step 1, or by hand |
 | People per frame | [`segment/person_mask.py`](segment/person_mask.py) (D-117) | renderer (`RENDER_MASK_DIR`) | by hand |
-| Rig zone per frame (passenger, bags, straps just above the helmet) | [`segment/rig_zone_mask.py`](segment/rig_zone_mask.py) | renderer (`RENDER_MASK_DIR`) | by hand |
+| Rig zone per frame (passenger, bags, straps just above the helmet) | [`segment/rig_zone_mask.py`](segment/rig_zone_mask.py) | renderer (`RENDER_MASK_DIR`) | by hand; [`../chain/`](../chain/) makes it itself |
 | Blurred faces, people and plates | [`anonymise/`](anonymise/) | frames you publish (Panoramax) | by hand |
 
 Per-frame masks go to the renderer only. Per-frame masks for COLMAP were tried and made the
