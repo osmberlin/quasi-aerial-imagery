@@ -43,7 +43,7 @@ STEPS = {
     "ingest": ({"disk"}, 2500, None),  # disk need: photos of the section
     "poses": ({"cpu"}, 3500, 2),
     "labels": ({"gpu"}, 2500, 1),
-    "ground": ({"cpu"}, 3500, 3),
+    "ground": ({"cpu"}, 3500, 2.5),  # 2.0 GB measured for 1842 photos
     "align": ({"cpu"}, 3000, 1),
     "signs": ({"gpu"}, 2500, 1),
     "archive": ({"disk"}, 500, 0),
