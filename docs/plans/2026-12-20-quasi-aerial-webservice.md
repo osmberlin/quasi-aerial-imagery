@@ -1,6 +1,6 @@
 # Concept: the quasi-aerial pipeline as a web service (2026-12-20)
 
-Status: concept, nothing built on a server. Owner's question (dictated 2026-12-20): can a web
+Status: version 1 built and tested on the server with 48 photos (2026-12-25), not deployed; the text below is the concept of 2026-12-20. Owner's question (dictated 2026-12-20): can a web
 application on our staging servers turn an uploaded 360° photo series into a quasi-aerial image,
 automatically, with a job ID, a status endpoint, fixed checks with clear error messages, results
 as GeoTIFF or PMTiles on S3 behind a service URL, originals deleted after the run, usable by us
@@ -14,6 +14,11 @@ Legend: **[M]** measured here, **[V]** read from a file or doc, **[A]** assumpti
 
 > **Changed 2026-12-22 (owner, D-148): the worker runs on the Panoramax VPS, not on a staging server.**
 > It has spare capacity for now. Where older text below says "staging", section 2 and D-148 win.
+>
+> **Built 2026-12-25, version 1.** The service (upload page, queue, worker container, deployment) lives in a private repository of its
+> own; this repository stays the pipeline. Where the text below differs, this holds: photos stay on the server and only results
+> go to S3; SQLite instead of Postgres; one section and one camera per job, photos only; a person releases every image before it
+> becomes public, because parts of number plates were readable in an older one; no GPU for now.
 
 ## 1. Short answer
 
