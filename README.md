@@ -29,8 +29,8 @@ level, a metre or a few, not survey grade. Details: [docs/learnings.md#accuracy]
 3. **Reconstruct the camera positions with [COLMAP](https://colmap.github.io/)** on the full 360°
    frame, with the GPS track as a prior for scale and position.
 4. **Project, align and blend:** every ground cell takes its pixel from the full-resolution frames,
-   assuming flat ground one camera height below the camera; frames are aligned to each other by optical
-   flow and blended with soft seams; cars and people are left out.
+   assuming flat ground one camera height below the camera; frames are aligned to each other and
+   blended with soft seams; cars and people are left out.
 5. **Export** a Cloud Optimized GeoTIFF for [HOT OpenAerialMap](https://imagery.hotosm.org/).
 
 OpenDroneMap, which earlier attempts used, did not work for 360° street-level images; this and other
@@ -46,6 +46,9 @@ and what to do when it goes wrong. Setup and the step folders: [pipelines/README
 | Path | What |
 |---|---|
 | [pipelines/](pipelines/) | the steps as folders `1-ingest` … `5-export`, plus `evaluate` and `common`; `run_scene.sh` and `scene_ground.sh` chain them |
+| [pipelines/chain/](pipelines/chain/) | many street sections unattended, up to an aligned mosaic; needs a reference orthophoto |
+| [pipelines/signs/](pipelines/signs/) | a point layer of German traffic signs from the same photos |
+| [third-party/](third-party/) | script that fetches foreign software and model weights |
 | [viewer/](viewer/) | local MapLibre app to look at results, fade them over a background map and measure |
 | [docs/recipe.md](docs/recipe.md) | how to capture and process |
 | [docs/learnings.md](docs/learnings.md) | what we know today and why the settings are what they are |

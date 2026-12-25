@@ -26,6 +26,9 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   ground image by about 5 % (D-076). The built-in calibration (`pipelines/4-ground/calibrate_camera_height.py`) is
   a rough check only. It gave 1.975 m, 1.875 m and 1.812 m where 1.90 m was measured, and 1.925 m where 2.01 m was
   measured. Some runs rested on only two clear image patches (R-182, R-189, R-190, R-206).
+- Two cameras on one survey rarely sit at the same height. In Lörrach one was 15 cm lower than assumed; four models gave
+  1.78 to 1.81 m on their own (R-282), and the ground of neighbouring rides confirmed it (R-283). The co-registration
+  reports the height per camera, the renderer takes it with `--camera-heights` (D-164).
 - Do not assume the image centre points along the direction of travel. Riders look left and right. Orientation comes
   from the images, not from GPS (D-065).
 - Nothing may move with the camera. A passenger on the rear seat, straps and a bag are all fixed to the rig, so they
@@ -80,6 +83,14 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   A difference between two route models needs a repeat before it can count as an effect.
 - 6 threads placed all 957 route frames in both runs, 2 threads 926 and 927 (R-227). The 30 extra frames are the first
   after the GPS fix. They sit 15 m from their GPS positions, and why more threads place them is not known.
+- Large surveys take their poses from a global solve instead of COLMAP's mapper (`pipelines/3-poses/global/`, D-159).
+  COLMAP still finds features and matches; rotations and positions are then solved from all photo pairs and GPS at once,
+  and refined by bundle adjustment. On four Lörrach sections it placed 99 % of the photos, where the mapper placed 74 to 96 %,
+  and joined models that were apart (R-271). S001 took 11 instead of 20 minutes.
+- Repeating facades (the grid of a car park) match one period further, which looks like standing still. Successive photos
+  then fall onto one spot. The mapper did this in 11 pairs of one section; the global solve finds such pairs from GPS and drops them (R-271).
+- Models of the global solve have a known vertical axis and say so in `z_up.json`. Renderer, alignment and signs then skip
+  the levelling by the camera plane, which is undefined on a straight street (D-159).
 
 ## Masks
 
@@ -103,7 +114,8 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   `segment_frames.py` at pitch 35 and at pitch 70 so that the area below the camera is labelled. The photographer
   below a selfie stick is not caught by the static mask, which covered only 2.8 % of those frames (R-206, R-207).
 - Segmentation is Mask2Former trained on Mapillary Vistas, run on eight pinhole views per frame (D-096). It takes about
-  2.6 to 3.3 s per frame on Apple Silicon and under 1.4 GB (R-123, R-197, R-199).
+  2.6 to 3.3 s per frame on Apple Silicon and under 1.4 GB (R-123, R-197, R-199). The default is now five views at half
+  precision (D-155), about 1.2 s per frame; in a full render 0.7 % of the pixels changed visibly (R-266).
 - Vehicles and persons are excluded from the ground image by label, per frame. Car fragments vanish, and the footprints
   stay as holes (R-130, D-099). A separate layer keeps the parked cars (`pipelines/4-ground/car_layer.py`, R-131).
 
@@ -127,8 +139,15 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   ground gives a shift per frame, two rounds. Neighbouring frames were 12.2 cm apart and kerb jumps fell from
   5.07 to 2.52 per 10 m (R-146, R-147, R-159, D-098). On the long route the pair shift fell from 6.8 to 4.7 cm
   over about 3700 pairs (R-214).
-- Shift only, not rotation. A rotation per frame made kerb jumps worse (5.26 per 10 m) (R-149). The shifts are not
-  written back into the camera poses, because corrected poses fit the image features worse (R-164, D-098).
+- With optical flow: shift only, not rotation. A rotation per frame made kerb jumps worse (5.26 per 10 m) (R-149). The
+  shifts are not written back into the camera poses, because corrected poses fit the image features worse (R-164, D-098).
+- Photos about 5 m apart need another method. The flow is noise there (R-276). `--method verified` compares patterns in
+  blocks, solves shift, heading, height and tilt of all photos together, and keeps a correction only if blocks it did not
+  use agree (D-161). Steps at kerbs and markings fell from 0.20 to 0.11 m and from 0.16 to 0.10 m (R-278). Where photos have
+  many neighbours, "corrected" says little about a single photo: 45 % also pass with pairs displaced on purpose (R-282).
+- The steps that remain at 5 m spacing sit mostly at kerbs and point to local ground height, about 7 cm (R-283, one model).
+- At 5 cm per cell, average 3 x 3 points of the photo (`--samples 3`, D-163). One point per cell gives speckled asphalt;
+  three halve the speckle near the camera, joints of paving appear, and edges get at most 0.8 cm wider (R-281).
 - Blend in two bands. Low frequencies come from several frames, detail from the nearest. Brightness patches at frame
   seams get softer and geometry does not change (R-163, D-099). A smooth gain field per frame already removed most
   patches (R-106, D-088).
@@ -136,6 +155,8 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   co-registration rounds, two-band blend, tiles, merge (D-099).
 - Judge a render by the disagreement map and the alignment score, not by one number (D-088, D-092). Both only measure
   how well frames agree with each other.
+- The rider's own shadow can be predicted from capture time, GPS and heading (R-270). Where a frame shows it, other frames are
+  preferred (`pipelines/4-ground/own_shadow.py`, D-160). Most dark wedges on the carriageway vanish, a few small ones stay (R-272).
 
 ## Memory and disk
 
@@ -174,7 +195,22 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   reference (`pipelines/evaluate/kerb_reference.py`, `register_to_reference.py`). One similarity fitted to the kerbs
   was a scale of 0.99617, a rotation of 0.216 deg and a shift of (0.54, -0.37) m. In held-out 30 m blocks the kerbs
   then lay at a median of 3.2 to 19.4 cm (R-151). The survey covers only the public street (R-132).
+- An official orthophoto is a reference almost everywhere. One shift per model is not enough: in a model of 1.4 km the
+  needed shift grew from 0.6 to 2.8 m, because GPS drifts along the ride (R-277). `align_models.py --reference-field` matches
+  all ground texture and lays a smooth displacement over the model, with a trust value per place (D-162).
+- What the field reaches: in seven sections 82 % of the area is trusted, in three others 46 %, mostly for lack of texture
+  that both images show. Markings that were held out moved from 0.38 to 0.22 m (median, most of them in one section).
+  Places without evidence of their own are good to about 0.6 to 1 m (R-280). All of this is relative to the orthophoto.
 - Internal measures are not accuracy. Frame agreement, kerb wobble and GPS residual agreed with each other while an
   output was still unmeasured (D-046). Measure a known width or distance on every new kind of capture.
-- No result has a surveyed reference. There is one width comparison against a phone-measured distance, and one
-  registration against kerb lines in Berlin. Nothing else has been checked against an outside reference.
+- No result has a surveyed reference. There is one width comparison against a phone-measured distance, one registration
+  against kerb lines in Berlin, and the fit of the Lörrach sections to an official orthophoto (R-280).
+
+## Traffic signs
+
+- The models find and name signs well enough; most errors come from placing them. In a random sample 69 of 72 signs were
+  real, 5 stood clearly in the wrong place and 3 to 5 had the wrong class. 82 of 87 readable signs within about 20 m of 62
+  photos were in the layer (R-284, judged by an agent, before the fixes that are in work).
+- The main error is a ghost: rays to two distant signs cross where no sign stands (R-284).
+- One layer for the whole survey (`pipelines/signs/locate_v2.py`) leaves fewer duplicates than merged layers per section: 1
+  instead of 31 suspicious pairs closer than 1.5 m (R-263).

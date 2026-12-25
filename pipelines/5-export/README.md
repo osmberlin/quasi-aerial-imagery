@@ -18,9 +18,8 @@ pipelines/.venv/bin/python pipelines/5-export/align_models.py --models <section>
 | `shift` (default) | one 2D shift from marking patches against the reference and from matched overlaps (R-248) |
 | `similarity` | a shift, a small rotation and a small scale, if it shares at least two photos or tie points with another model; otherwise the same shift as with `shift` |
 
-**Why not `similarity` by default:** readers of `shifts.json` that only know `shift` (the sign layers in
-[`../signs`](../signs/README.md)) are right at the centre of a model and up to 1.7 m off at its ends. Switch once they
-use `transform`.
+The section chain uses `similarity` (D-158). It is not the default here because a reader of `shifts.json` that only knows
+`shift` is up to 1.7 m off at the ends of a model. The scripts in [`../signs`](../signs/README.md) read `transform` and `field`.
 
 How `similarity` solves (constants at the top of the script):
 

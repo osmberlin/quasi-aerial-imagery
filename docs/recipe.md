@@ -51,12 +51,15 @@ LABELS=$CAP/scene/labels RENDER_MASK_DIR=$CAP/scene/masks-rig MAX_RSS_MB=7000 MI
   pipelines/scene_ground.sh $CAP/scene $CAP/ingest/frames 1.90 $CAP/scene/ground
 ```
 
+For photos about 5 m apart (a series instead of a video) render at 5 cm and let the frames be aligned by the method
+for wide spacing: `GSD=0.05 COREG=verified ROUNDS=1` and `--samples 3` in `RENDER_ARGS` (D-161, D-163). Many streets
+at once are the job of [../pipelines/chain/](../pipelines/chain/README.md).
+
 For a walk with a selfie stick use `RENDER_ARGS="--strip 15 --max-range 15 --wall-range 6"` and masks
 from `person_mask.py`.
 
-What it took on a 24 GB Apple Silicon Mac for 957 frames over 2.17 km (R-214): COLMAP features 17 min,
-matching 28 min, mapper about 70 min; the ground product 4 h 40 min. A section of 150 frames takes a
-fraction of that. Run one heavy job at a time; every step runs under the watchdog.
+What it took on a 24 GB Apple Silicon Mac for 957 frames over 2.17 km: COLMAP 17 to 19 min (R-227), the
+ground product 1 h, or 36 min with `JOBS=3` (R-222, R-228). A section of 150 frames takes a fraction of that. Run one heavy job at a time; every step runs under the watchdog.
 
 ## 3. Look, measure, export
 

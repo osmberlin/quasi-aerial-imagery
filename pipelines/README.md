@@ -6,12 +6,12 @@ One folder per step. Each folder's README says what goes in, what comes out and 
 |---|---|---|
 | 1 | [1-ingest/](1-ingest/) | `.360` video or `.36P` photos → equirectangular (ERP) JPEG frames with GPS in the EXIF |
 | 2 | [2-masks/](2-masks/) | frames → helmet mask, sky cut, per-frame masks for people and things riding along |
-| 3 | [3-poses/](3-poses/) | frames + masks → COLMAP model with camera poses, scaled and placed by GPS |
+| 3 | [3-poses/](3-poses/) | frames + masks → COLMAP model with camera poses, scaled and placed by GPS; [3-poses/global/](3-poses/global/) for large surveys |
 | 4 | [4-ground/](4-ground/) | model + frames + masks → ground image (GeoTIFF), frames aligned and blended |
-| 5 | [5-export/](5-export/) | ground image → OpenAerialMap COG + preview; viewer data |
+| 5 | [5-export/](5-export/) | ground image → OpenAerialMap COG + preview; mosaic of several models, fitted to an orthophoto; viewer data |
 | – | [signs/](signs/) | frames + COLMAP models → GeoJSON point layer of German traffic signs, with a pictogram overview |
 | – | [evaluate/](evaluate/) | comparisons with references outside the pipeline (Berlin kerb survey, IGN orthophoto, any XYZ orthophoto) |
-| – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS) |
+| – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS), `moves.py` (applies the placement of `shifts.json`) |
 | – | [chain/](chain/) | many street sections unattended: supervisor, one step of one section, archive |
 
 Two scripts chain the steps; both skip every step whose output already exists, so a failed run can
@@ -38,7 +38,8 @@ uv venv --python 3.12 pipelines/.venv
 uv pip install --python pipelines/.venv/bin/python -r pipelines/requirements.txt
 ```
 
-The helmet-mask and segmentation environments are described in [2-masks/](2-masks/README.md#environments).
+The helmet-mask and segmentation environments are described in [2-masks/](2-masks/README.md#environments), the ones for
+large surveys and signs in [3-poses/global/](3-poses/global/README.md) and [signs/](signs/README.md).
 Each script finds its environment at a fixed place (`pipelines/.venv`, `2-masks/*/.venv`); `PYTHON`,
 `SEGMENT_PYTHON` and `HELMET_MASK_DIR` override that.
 
@@ -67,6 +68,8 @@ job at a time; a run without limits once froze the machine (R-083).
 ## Tests
 
 ```bash
-pipelines/.venv/bin/python -m pytest -q pipelines/4-ground/tests pipelines/2-masks/segment/tests
+for d in 1-ingest 2-masks/segment 4-ground 5-export chain signs; do
+  pipelines/.venv/bin/python -m pytest -q pipelines/$d/tests; done
+pipelines/3-poses/global/.venv/bin/python -m pytest -q pipelines/3-poses/global/tests
 cd pipelines/2-masks/helmet-mask && .venv/bin/python -m pytest -q tests
 ```

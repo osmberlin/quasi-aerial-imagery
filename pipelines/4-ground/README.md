@@ -22,7 +22,8 @@ what did not work: [docs/failed-explorations.md](../../docs/failed-explorations.
 
 1. semantic labels per frame (skipped with `LABELS=<existing folder>`),
 2. a base mosaic with labels,
-3. co-registration of the frames on the ground with vehicles and people excluded (`ROUNDS`, 2),
+3. co-registration of the frames on the ground with vehicles and people excluded (`ROUNDS`, 2; `COREG=verified ROUNDS=1` for
+   photos several metres apart),
 4. the ground without cars: `ground_nearest.tif` and `ground_twoband.tif` (the deliverable),
 5. the car layer `cars.tif`,
 6. in Berlin: kerb and marking metrics and a registration against the Straßenbefahrung ([`../evaluate/`](../evaluate/)).
