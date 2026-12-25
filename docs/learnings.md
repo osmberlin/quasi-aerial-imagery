@@ -66,6 +66,9 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   route then reconstructed at GPS level (R-200). It did no harm on an overcast Berlin scene (R-203).
 - Use a plain geometric sky cut, not a Vistas sky mask, for COLMAP. The Vistas sky mask made the model collapse
   (R-201). The segmentation labels only reach the ERP from about 9.8 deg above the horizon down (R-204).
+- For video under textured clouds the angle is not enough: two thirds of the matches of a 957-frame ride lay on sky.
+  Remove those matches with the labels and keep the features (`SKY_FROM_LABELS=1`, D-169). All frames then ended in one
+  model (R-290). In photo series clouds carry only 3 to 6 % of the verified matches (R-289).
 - A model that registers every frame can still be wrong. A run with all 291 frames registered had a 63 m GPS residual
   because the first 60 % of the track collapsed to a few positions (R-194). Check the GPS residual and the path
   length ratio, not only the registration count.
