@@ -19,6 +19,8 @@ nohup caffeinate -i pipelines/.venv/bin/python pipelines/chain/supervise.py <con
 ```
 
 The config is a small zsh file with the paths of the survey (see the header of `section_step.sh`); it stays outside git.
+`REFERENCE` names the orthophoto to align with: `lgl` (Baden-Württemberg, default), `ign` (France, not yet run with real data)
+or `none`; without one the mosaic stays at the accuracy of GPS (D-165).
 While it runs, `sections/state.json` shows the state, `sections/ALERT.txt` collects everything that needs a person, and the
 files `STOP`, `STOP_NOW` and `DAY` in `sections/` steer it (see `supervise.py --help`).
 

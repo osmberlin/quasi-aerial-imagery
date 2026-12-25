@@ -13,6 +13,8 @@ pipelines/.venv/bin/python pipelines/5-export/align_models.py --models <section>
   --reference <section>/ref/dop20.tif --out <section>/aligned [--method similarity] [--tie-points tie_points.json] [--reference-field]
 ```
 
+Without `--reference` the models are only fitted to each other and to GPS.
+
 | `--method` | Each model gets |
 |---|---|
 | `shift` (default) | one 2D shift from marking patches against the reference and from matched overlaps (R-248) |

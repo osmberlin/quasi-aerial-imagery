@@ -5,6 +5,8 @@ reference orthophoto, then mosaic them (D-134).
 Each COLMAP model is georeferenced by its own GPS fit. Neighbouring models are therefore off by a metre or two, and
 photos that lie in two models show that their scales differ by up to 3 %.
 
+Without --reference the models are only placed relative to each other and to GPS (1 to 3 m).
+
 --method similarity: every model that shares photos (or --tie-points) with another one gets a shift, a small rotation
 and a small scale, solved together and robustly from
 - photos placed in two models: camera centres, georeferenced as render_ground_ortho.py does it;
@@ -566,7 +568,7 @@ def resample(m: Model, mv, out: Path, block: int = 2048):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--models", type=Path, nargs="+", required=True)
-    ap.add_argument("--reference", type=Path, required=True)
+    ap.add_argument("--reference", type=Path, help="orthophoto; without it the models stay at the accuracy of GPS")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--patch", type=float, default=8.0, help="marking patch size, metres")
     ap.add_argument("--search", type=float, default=5.0, help="largest shift searched, metres")
@@ -590,8 +592,10 @@ def main():
 
     models = [Model(d / "ground" if (d / "ground" / "ground_twoband.tif").exists() else d) for d in args.models]
     models.sort(key=lambda m: -m.n_px)
-    ref = rasterio.open(args.reference)
-    anchors = {m.name: anchor_to_reference(m, ref, args) for m in models}
+    if args.reference_field and not args.reference:
+        ap.error("--reference-field needs --reference")
+    ref = rasterio.open(args.reference) if args.reference else None
+    anchors = {m.name: anchor_to_reference(m, ref, args) if ref else [] for m in models}
     links = {}
     for a, b in itertools.combinations(models, 2):
         ls = pair_links(a, b, args)
@@ -616,7 +620,7 @@ def main():
         moves, patches, groups = solve_similarity(models, anchors, links, shifts, ties, args)
         shifts = {n: mv.d for n, mv in moves.items()}
 
-    report = {"reference": args.reference.name, "models": [], "links": []}
+    report = {"reference": args.reference.name if ref else None, "models": [], "links": []}
     for m in models:
         a = anchors[m.name]
         report["models"].append({

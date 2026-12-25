@@ -8,7 +8,10 @@
 # many sections and decides what may run side by side.
 # <config> is a zsh file that sets: DS (dataset root, holds sections/<id>/), TABLE (csv: section_id, source_path,
 # serial), SOURCE (root of source_path), ARCH (archive root), MASK (static helmet mask), CRS, and optionally
-# CAMERA_HEIGHT, CAMERA_HEIGHTS (single cameras, e.g. 8979=1.805), WIDTH, GSD, RENDER_ARGS, DOP_ARGS.
+# CAMERA_HEIGHT, CAMERA_HEIGHTS (single cameras, e.g. 8979=1.805), WIDTH, GSD, RENDER_ARGS, DOP_ARGS, and
+# REFERENCE: the orthophoto to align with, lgl (default, Baden-Württemberg), ign (France) or none (the mosaic stays at
+# the accuracy of GPS); REFERENCE_OPTIONAL=1 goes on without it if it cannot be fetched. SKIP_STEPS (e.g. "signs archive")
+# names steps that this dataset never runs; their tools and paths are not required then.
 # Environment: THREADS (COLMAP), JOBS (ingest workers, render lanes), NICE.
 # Exit codes: 0 done, 75 another process works on this section, 78 a tool or path is missing, 99 stopped by the
 # watchdog, else the code of the failed command.
@@ -18,13 +21,17 @@ case "${1:-}" in -h|--help|"") sed -n '2,/^case /p' $0 | sed '$d' | sed 's/^# \{
 set -eu -o pipefail
 CONFIG=${1:A}; SEC=$2; STEP=$3
 HERE=${0:A:h}; PL=${HERE:h}; REPO=${PL:h}
-CAMERA_HEIGHT=1.95; CAMERA_HEIGHTS=; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6 --samples 3"; DOP_ARGS="--margin 20 --max-pixels 200000000"
+CAMERA_HEIGHT=1.95; CAMERA_HEIGHTS=; REFERENCE=lgl; REFERENCE_OPTIONAL=0; SKIP_STEPS=; WIDTH=5376; GSD=0.05; RENDER_ARGS="--strip 10 --max-range 12 --wall-range 6 --samples 3"; DOP_ARGS="--margin 20 --max-pixels 200000000"
 source $CONFIG
 export ORTHO_CRS=$CRS
 PY=$PL/.venv/bin/python; GLOBAL=$PL/3-poses/global/.venv/bin/python; SEG=$PL/2-masks/segment/.venv/bin/python; G=$PL/common/guarded_run.sh
 THREADS=${THREADS:-3}; JOBS=${JOBS:-1}; NICE=${NICE:-10}; N=(nice -n $NICE)
 W=$DS/sections/$SEC; FR=$W/ingest/frames; SC=$W/scene; RUN=$SC/colmap/run
-miss=(); for x in $PY $SEG $GLOBAL $PL/signs/.venv/bin/python $MASK $TABLE $SOURCE $ARCH; do [ -e $x ] || miss+=($x); done
+need=($PY $SEG $GLOBAL $MASK $TABLE $SOURCE)
+[[ " $SKIP_STEPS " = *" signs "* ]] || need+=($PL/signs/.venv/bin/python)
+[[ " $SKIP_STEPS " = *" archive "* ]] || need+=($ARCH)
+case $REFERENCE in lgl|ign) FETCH=$PL/evaluate/fetch_${REFERENCE}_$([ $REFERENCE = lgl ] && print dop || print ortho).py; need+=($FETCH);; none) ;; *) print "REFERENCE=$REFERENCE is not lgl, ign or none"; exit 78;; esac
+miss=(); for x in $need; do [ -e $x ] || miss+=($x); done
 for x in colmap exiftool sqlite3 rsync; do whence -p $x > /dev/null || miss+=($x); done
 (( ${#miss} )) && { print -r -- "missing: $miss"; exit 78; }
 mkdir -p $W
@@ -103,10 +110,15 @@ align)
 import rasterio,sys
 bs=[rasterio.open(f).bounds for f in sys.argv[1:]]
 print(min(b.left for b in bs),min(b.bottom for b in bs),max(b.right for b in bs),max(b.top for b in bs))" $models))
-    mkdir -p $W/ref; [ -f $W/ref/dop20.tif ] || $PY $PL/evaluate/fetch_lgl_dop.py --crs $CRS --bbox $B[1] $B[2] $B[3] $B[4] ${=DOP_ARGS} --output $W/ref/dop20.part.tif
-    [ -f $W/ref/dop20.tif ] || mv $W/ref/dop20.part.tif $W/ref/dop20.tif
-    GDAL_CACHEMAX=256 MAX_RSS_MB=6500 MIN_FREE_GB=8 $N $G $W/run-align $PY $PL/5-export/align_models.py --models ${models:h:h} --reference $W/ref/dop20.tif --out $W/aligned \
-      --method similarity --reference-field
+    mkdir -p $W/ref
+    if [ $REFERENCE != none ] && [ ! -f $W/ref/dop20.tif ]; then
+      if $PY $FETCH --crs $CRS --bbox $B[1] $B[2] $B[3] $B[4] ${=DOP_ARGS} --output $W/ref/dop20.part.tif; then mv $W/ref/dop20.part.tif $W/ref/dop20.tif
+      elif [ $REFERENCE_OPTIONAL = 1 ]; then alert "align: no orthophoto, the mosaic stays at the accuracy of GPS"
+      else exit 1; fi
+    fi
+    R=(); [ $REFERENCE != none ] && [ -f $W/ref/dop20.tif ] && R=(--reference $W/ref/dop20.tif --reference-field)
+    GDAL_CACHEMAX=256 MAX_RSS_MB=6500 MIN_FREE_GB=8 $N $G $W/run-align $PY $PL/5-export/align_models.py --models ${models:h:h} $R --out $W/aligned \
+      --method similarity
   else
     say "no usable model of 20 images or more"; print "no usable COLMAP model of 20 images or more" > $W/SKIPPED.txt
   fi ;;
