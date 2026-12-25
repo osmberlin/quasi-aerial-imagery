@@ -62,6 +62,7 @@ class Rays:
     cams: np.ndarray = None    # (n, 3) all photos of the model that went through the detector, also those without a box
     cam_frame: np.ndarray = None   # their index into the frames of the model
     cam_time: np.ndarray = None    # capture time (s)
+    cam_dead: np.ndarray = None    # (n, 3) Model.dead of these photos, zero for a good one
 
 
 @dataclass
@@ -105,7 +106,8 @@ def build_rays(model, conv, run, classes: ClassIndex) -> Rays:
     ran = np.array([k for k, f in enumerate(model.frames) if f in run], int)
     times = model.times if model.times is not None else np.zeros(len(model.frames))
     return Rays(np.array(c).reshape(-1, 3), np.array(d).reshape(-1, 3), m[:, 0], m[:, 1], m[:, 2], m[:, 3],
-                np.array(fr, int), V, m[:, 4] > 0, m[:, 5] > 0, ref, model.centres[ran].reshape(-1, 3), ran, times[ran])
+                np.array(fr, int), V, m[:, 4] > 0, m[:, 5] > 0, ref, model.centres[ran].reshape(-1, 3), ran, times[ran],
+                np.array([model.dead.get(model.frames[k], np.zeros(3)) for k in ran]).reshape(-1, 3))
 
 
 def class_match(a, b):
@@ -228,6 +230,9 @@ def misses(R: Rays, s: Sign, taken=None):
     off = np.abs((np.arctan2(v[:, 1], v[:, 0]) - s.facing + math.pi) % (2 * math.pi) - math.pi)
     ok = (np.hypot(v[:, 0], v[:, 1]) > MISS_RANGE[0]) & (dist < MISS_RANGE[1]) & (off < MISS_ANGLE) & (s.size * FV / np.maximum(dist, 0.1) > MISS_BOX)
     ok &= ~np.isin(R.cam_frame, R.frame[mem])
+    if R.cam_dead is not None:
+        from .poses import blind
+        ok &= ~blind(R.cam_dead, -v)
     t = R.cam_time[np.isin(R.cam_frame, R.frame[mem])]
     out = []
     for k in np.flatnonzero(ok):

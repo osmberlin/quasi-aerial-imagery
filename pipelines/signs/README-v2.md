@@ -41,7 +41,9 @@ Read per section: `signs/run/det/`, `scene/colmap/run/<--models>/<k>/txt`, `inge
    three such photos outnumber the ones that show it by 0.6 to 1. A crossing lies in front of the true signs, so it comes
    out too small for its class: then one such photo is enough. When at most five boxes give less than 0.6 of the size of a class
    with one size, none is needed if every box also points (0.5°) at one of at least two other signs of the class further
-   away; if not, the sign stays and is marked `doubtful`. Signs with more than 8 clear boxes are never dropped. One sign that
+   away; if not, the sign stays and is marked `doubtful`. Photos in
+   which one lens gave no picture (`<section>/dead_lens.json`, written by `common/dead_lens.py`) do not count for what lies on
+   that side. Signs with more than 8 clear boxes are never dropped. One sign that
    got two entries (same class and height, less than 0.4 m apart, boxes on each other in common photos) is folded.
 4. **Between models.** See "Shifts". Then signs of different models that agree in class, facing, height and position
    are merged and their estimates combined.

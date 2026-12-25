@@ -44,6 +44,7 @@ from scipy.spatial import cKDTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from common.crs import resolve_crs  # noqa: E402
+from common.dead_lens import dead_lens, usable_columns  # noqa: E402
 
 
 def quat_to_rot(w: float, x: float, y: float, z: float) -> np.ndarray:
@@ -918,6 +919,7 @@ def render(argv=None) -> int:
     if args.mask_dir is not None and not args.mask_dir.is_dir():
         sys.exit(f"--mask-dir is not a folder: {args.mask_dir}")
     mask = load_mask(args.mask, width, height) if args.mask is not None else None
+    dead_photos: dict[str, str] = {}   # frame name -> the lens that gave no picture
     mask_sources: dict[str, str] = {}  # frame name -> 'frame' | 'static' | 'none', set when the frame is rendered
 
     def mask_info():
@@ -1106,6 +1108,8 @@ def render(argv=None) -> int:
         flat = cell_xy(y0, y1, x0, x1)
         d_cam = np.hypot(flat[:, 0] - cam_utm[i, 0], flat[:, 1] - cam_utm[i, 1])
         mask_sources[name] = entry["mask"]
+        if "dead_lens" in entry:
+            dead_photos[name] = entry["dead_lens"]
         frame_patches.label = None
         if lut is not None:
             if raw is None:
@@ -1174,8 +1178,13 @@ def render(argv=None) -> int:
         fmask = lab = None
         if mask is not None or args.mask_dir is not None:
             fmask, mask_sources[name] = frame_mask(name, args.mask_dir, mask, width, height)
-            if fmask is not None:
-                ok &= cv2.remap(fmask, mu, mv, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP).ravel() > 127
+        dead = dead_lens(img)
+        if dead:  # half of the photo is black
+            dead_photos[name] = dead
+            fmask = np.full((height, width), 255, np.uint8) if fmask is None else fmask.copy()
+            fmask[:, ~usable_columns(dead, width)] = 0
+        if fmask is not None:
+            ok &= cv2.remap(fmask, mu, mv, cv2.INTER_NEAREST, borderMode=cv2.BORDER_WRAP).ravel() > 127
         frame_patches.label = None
         frame_patches.raw, frame_patches.ok_all = None, ok.reshape(shape).copy()  # for --export-patches
         if lut is not None:
@@ -1397,7 +1406,8 @@ def render(argv=None) -> int:
             save(args.export_patches / f"{Path(name).stem}.npz", patch=patch, ok=ok, ok_all=frame_patches.ok_all,
                  d=np.clip(d_cam * 10, 0, 255).astype(np.uint8), **extra)
             index["frames"][name] = {"y0": win[0].start, "x0": win[1].start, "h": ok.shape[0], "w": ok.shape[1],
-                                     "cam": [float(v) for v in cam_utm[i]], "mask": mask_sources.get(name, "none")}
+                                     "cam": [float(v) for v in cam_utm[i]], "mask": mask_sources.get(name, "none"),
+                                     **({"dead_lens": dead_photos[name]} if name in dead_photos else {})}
         (args.export_patches / ("index.json" if parts == 1 else f"index-{part:03d}of{parts:03d}.json")).write_text(json.dumps(index))
         print(f"exported {len(index['frames'])} patches")
         mask_info()
@@ -1533,7 +1543,7 @@ def render(argv=None) -> int:
         "gain_compensation": gain_info, "disagreement": disagreement_info, "alignment": sharpness, "labels": label_info, "line_tiles": line_info, "object_frames": object_info,
         "ground_model": str(args.ground_model) if args.ground_model else None, "ground_surface": args.ground_surface,
         "level_mode": args.level, "wall_range_m": args.wall_range, "ground_dem": dem_report,
-        "mask": mask_info(),
+        "mask": mask_info(), "dead_lens_photos": len(dead_photos),
     }
     args.output.with_suffix(".json").write_text(json.dumps(report, indent=2))
     print(json.dumps(report, indent=2))

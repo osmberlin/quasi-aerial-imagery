@@ -26,7 +26,7 @@ from v2 import output as op  # noqa: E402
 from v2.checks import split_repeat  # noqa: E402
 from v2.associate import ClassIndex, associate, build_rays, drop_ghosts, fold_doubles, learn_sizes, make_sign, tiny  # noqa: E402
 from v2.detections import load_pnx_codes, load_run  # noqa: E402
-from v2.poses import load_section  # noqa: E402
+from v2.poses import blind, load_section  # noqa: E402
 
 
 def gps_offset(crs, lonlat, epoch):
@@ -211,6 +211,8 @@ def main(argv=None):
                 target = np.r_[adj.unmove(mi, p)[0], c[2] + height - op.CAMERA_HEIGHT]
             r = op.loose_match(target, c, by_photo.get((mi, fk), []), votes, size)
             v = target - c
+            if m.frames[fk] in m.dead and blind(m.dead[m.frames[fk]], v):
+                continue
             dist = float(np.linalg.norm(v))
             cam_v = m.rots[fk].T @ (v / dist)
             e = dict(section=m.section, model=m.name, frame=files[mi][m.frames[fk]], dist=dist, angle=op.view_angle(target, c, facing), stem=m.frames[fk], miss=None)

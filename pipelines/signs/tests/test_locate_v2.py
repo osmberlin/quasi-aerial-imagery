@@ -138,6 +138,16 @@ def test_crossing_of_far_rays_is_no_sign_when_near_photos_show_nothing():
     assert len(drop_ghosts(R, [s])) == 1
 
 
+def test_a_photo_with_a_dead_lens_says_nothing_about_that_side():
+    R, cams = crossing()
+    s = make_sign(R, [0, 1], np.array([20, 0, 1.0]))
+    R = with_photos(R, cams)
+    R.cam_dead = np.zeros((len(cams), 3)); R.cam_dead[2:] = [1, 0, 0]     # black towards the place
+    assert len(drop_ghosts(R, [s])) == 1
+    R.cam_dead[2:] = [-1, 0, 0]                                           # black on the other side
+    assert drop_ghosts(R, [s]) == []
+
+
 def test_a_sign_that_near_photos_show_is_kept():
     cams = street()
     R, k, _ = rays_of(cams, [sign(20, 4, 1.4, "283", 270)])

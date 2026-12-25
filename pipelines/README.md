@@ -11,7 +11,7 @@ One folder per step. Each folder's README says what goes in, what comes out and 
 | 5 | [5-export/](5-export/) | ground image → OpenAerialMap COG + preview; mosaic of several models, fitted to an orthophoto; viewer data |
 | – | [signs/](signs/) | frames + COLMAP models → GeoJSON point layer of German traffic signs, with a pictogram overview |
 | – | [evaluate/](evaluate/) | comparisons with references outside the pipeline (Berlin kerb survey, IGN orthophoto, any XYZ orthophoto) |
-| – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS), `moves.py` (applies the placement of `shifts.json`) |
+| – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS), `moves.py` (applies the placement of `shifts.json`), `dead_lens.py` (photos in which one lens gave no picture) |
 | – | [chain/](chain/) | many street sections unattended: supervisor, one step of one section, archive |
 
 Two scripts chain the steps; both skip every step whose output already exists, so a failed run can

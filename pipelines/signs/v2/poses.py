@@ -44,6 +44,7 @@ class Model:
     move0: ModelMove = None   # placement already in `centres` and `rots`; default: shift0 only
     field_good: float = None  # share of the ground on which the field has evidence of its own; None: no field
     trusted: object = None    # FieldTrust of that field
+    dead: dict = field(default_factory=dict)   # frame -> unit vector (map) into the half that a dead lens left black
 
     @property
     def key(self) -> str:
@@ -53,6 +54,13 @@ class Model:
         self.index = {f: i for i, f in enumerate(self.frames)}
         if self.move0 is None:
             self.move0 = ModelMove(self.shift0)
+
+
+def blind(axis, v, margin=math.sin(math.radians(10))):
+    """Does `v` (camera to sign) point into the black half? `axis`: see Model.dead; zero for a good photo. The edge of the
+    good half is dark too (see common/dead_lens.py)."""
+    v = np.asarray(v, float)
+    return np.any(axis, axis=-1) & ((v * axis).sum(-1) > -margin * np.linalg.norm(v, axis=-1))
 
 
 class FieldTrust:
@@ -179,6 +187,8 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
     gate = scene / "models" / "gps_residual.json"
     collapsed = set(json.loads(gate.read_text()).get("collapsed", [])) if gate.exists() else set()
     base = scene / "scene" / "colmap" / "run" / models_dir
+    df = scene / "dead_lens.json"
+    dead = json.loads(df.read_text()) if df.exists() else {}
     out, conv_of = [], {}
     if not base.is_dir():
         return out, crs, conv_of
@@ -221,6 +231,9 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
                          np.array([t @ level @ rots[i].T for t, i in zip(turn, use)])[ok], shift, anchored, resid,
                          [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok], move0=move,
                          field_good=float(m.get("field_good", 0)) if move.field is not None else None, trusted=FieldTrust(m["field"]) if (m.get("field") or {}).get("good") else None))
+        ahead = erp_dirs(conv, np.array([[0.5, 0.5]]), 1, 1)[0]
+        m_ = out[-1]
+        m_.dead = {f: m_.rots[k] @ (ahead if dead[f] == "front" else -ahead) for k, f in enumerate(m_.frames) if f in dead}
         conv_of[f"m{mdir.name}"] = conv
     # overlap links of align_models.py: raw_b - raw_a = d for one point, kept as ties between the models before any placement
     by = {m.name: m for m in out}

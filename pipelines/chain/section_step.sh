@@ -165,6 +165,7 @@ print(min(b.left for b in bs),min(b.bottom for b in bs),max(b.right for b in bs)
     say "no usable model of 20 images or more"; print "no usable COLMAP model of 20 images or more" > $W/SKIPPED.txt
   fi ;;
 signs)
+  [ -f $W/dead_lens.json ] || $N $PY -I $PL/common/dead_lens.py $FR --out $W/dead_lens.json   # photos that are blind on one side
   # sections of the older chain have no list of usable models; run_section.sh finds their models itself
   if [ -s $W/usable-models.txt ] || [ ! -e $W/usable-models.txt ]; then NICE=$NICE $PL/signs/run_section.sh $W >> $W/signs.chain.log 2>&1; fi ;;
 archive)
