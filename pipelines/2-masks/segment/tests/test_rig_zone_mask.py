@@ -93,3 +93,31 @@ def test_component_larger_than_cap_is_dropped():
     zone, added = run(static, lab, max_component_px=2000)
     assert not added[:, :150].any()
     assert added[121:149, 202:228].all()
+
+
+def test_rim_covers_the_edge_of_a_passenger_that_is_labelled_as_road():
+    static, lab = make_scene()
+    lab[120:150, 50:80] = PERSON
+    _, tight = run(static, lab)
+    _, wide = run(static, lab, rim_px=6)
+    assert not tight[130, 82] and wide[130, 82] and wide[130, 85]
+    assert not wide[130, 95]
+
+
+def test_rim_closes_holes_in_a_passenger():
+    static, lab = make_scene()
+    lab[112:150, 50:100] = PERSON
+    lab[122:140, 65:85] = ROAD
+    _, tight = run(static, lab)
+    _, wide = run(static, lab, rim_px=3)
+    assert not tight[131, 75] and wide[131, 75]
+    assert not wide[131, 120]
+
+
+def test_a_wide_rim_does_not_take_the_road_beside_a_tall_passenger():
+    static, lab = make_scene()
+    zone, _ = run(static, lab)
+    rows = np.flatnonzero(zone.any(axis=1))
+    lab[rows[0]:rows[-1] + 1, 90:110] = PERSON
+    _, wide = run(static, lab, rim_px=45, max_component_px=0)
+    assert not wide[:, :40].any() and not wide[:, 160:].any()

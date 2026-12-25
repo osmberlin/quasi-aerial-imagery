@@ -74,6 +74,7 @@ def rig_additions(
     close_px: int = DEFAULT_CLOSE_PX,
     touch_px: int = DEFAULT_TOUCH_PX,
     max_component_px: int = DEFAULT_MAX_COMPONENT_PX,
+    rim_px: int = 0,
     stats: dict | None = None,
 ) -> np.ndarray:
     """Pixels to add to the static mask (bool, full res). Always inside `zone`, outside `static`."""
@@ -81,7 +82,7 @@ def rig_additions(
     if not zone.any():
         return np.zeros_like(static)
     rows = np.flatnonzero(zone.any(axis=1))
-    pad_r = buffer_px + close_px + touch_px + 4
+    pad_r = max(buffer_px, rim_px) + close_px + touch_px + 4
     r0, r1 = max(0, rows[0] - pad_r), min(h, rows[-1] + 1 + pad_r)
     pad_c = 2 * pad_r + 8  # wrap across the x=0 seam
 
@@ -109,6 +110,13 @@ def rig_additions(
     protected = np.isin(lab, ground_classes)
     if stats is not None:
         stats["ground_px_before_protect"] = int((grown & zn & ~st & protected).sum()) // 1  # padded copies counted once below
+    if rim_px > 0:  # the labels are coarser than the frame: the outline of a passenger, and spots inside, count as road
+        rim = cv2.dilate(kept.astype(np.uint8), _ellipse(rim_px)).astype(bool)
+        n_open, open_cc, open_stats, _ = cv2.connectedComponentsWithStats((~(rim | st)).astype(np.uint8), connectivity=4)
+        holes = np.arange(1, n_open)[open_stats[1:, cv2.CC_STAT_AREA] < open_stats[1:, cv2.CC_STAT_AREA].max(initial=0)]
+        rim |= np.isin(open_cc, holes) & zn
+        protected &= ~rim
+        grown |= rim
     added = grown & zn & ~st & ~protected
     out = np.zeros_like(static)
     out[r0:r1] = added[:, pad_c : pad_c + w]
@@ -145,6 +153,8 @@ def main() -> int:
     ap.add_argument("--close-px", type=int, default=DEFAULT_CLOSE_PX)
     ap.add_argument("--touch-px", type=int, default=DEFAULT_TOUCH_PX)
     ap.add_argument("--max-component-px", type=int, default=DEFAULT_MAX_COMPONENT_PX, help="drop components larger than this (a car next to the rider); 0 = off")
+    ap.add_argument("--rim-px", type=int, default=0, help="also mask this many pixels around the rig where the labels say ground "
+                                                          "(for the ground image, so that no edge of a passenger lands on the road)")
     ap.add_argument("--classes", type=int, nargs="+", default=list(DEFAULT_CLASSES), help="Vistas ids that count as rig")
     ap.add_argument("--sky-out", type=Path, help="also write the rig-zone mask combined with sky (white = keep, black = rig or sky)")
     ap.add_argument("--sky-only", action="store_true", help="with --sky-out: sky alone, without the rig-zone mask")
@@ -166,7 +176,8 @@ def main() -> int:
         if not lp.exists():
             continue
         lab = upscale_labels(cv2.imread(str(lp), cv2.IMREAD_GRAYSCALE), static.shape)
-        added = rig_additions(lab, static, zone, args.classes, GROUND_CLASSES, args.buffer_px, args.close_px, args.touch_px, args.max_component_px)
+        added = rig_additions(lab, static, zone, args.classes, GROUND_CLASSES, args.buffer_px, args.close_px, args.touch_px, args.max_component_px,
+                              args.rim_px)
         final = np.where(static | added, 0, 255).astype(np.uint8)
         cv2.imwrite(str(args.out / f"{p.name}.png"), final, [cv2.IMWRITE_PNG_BILEVEL, 1])  # 1 bit per pixel: the renderer reads it twice as fast
         if args.sky_out:
