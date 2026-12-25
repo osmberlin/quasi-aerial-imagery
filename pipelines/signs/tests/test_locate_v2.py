@@ -1,6 +1,7 @@
 """Synthetic scenes for locate_v2.py: cameras on a street, signs with known position, class, facing and size."""
 import json
 import math
+import pickle
 import sys
 from pathlib import Path
 
@@ -10,9 +11,9 @@ import pytest
 SIGNS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SIGNS))
 from v2 import crossmodel as xm  # noqa: E402
-from v2.associate import ClassIndex, Rays, associate  # noqa: E402
+from v2.associate import ClassIndex, Rays, associate, drop_ghosts, fold_doubles, ghost, make_sign  # noqa: E402
 from v2.detections import class_of, class_votes, frame_entries  # noqa: E402
-from v2.poses import Model, misplaced  # noqa: E402
+from v2.poses import FieldTrust, Model, misplaced  # noqa: E402
 
 RNG = np.random.default_rng(3)
 
@@ -108,6 +109,84 @@ def test_weak_boxes_confirm_but_never_create():
     assert len(out) == 1 and len(out[0].members) == len(k)
 
 
+def with_photos(R, cams, at=0.0):
+    """All cameras went through the detector, also those without a box."""
+    R.cams, R.cam_frame, R.cam_time = cams, np.arange(len(cams)), np.arange(len(cams)) * 2.0 + at
+    return R
+
+
+def crossing():
+    """Rays of two far signs cross at (20, 0, 1), about 14 m from both cameras; three more photos pass close to that place."""
+    cams = np.array([[10, -10, 0], [10, 10, 0], [16, -3, 0], [15, 0, 0], [16, 3, 0]], float)
+    d = np.array([20, 0, 1.0]) - cams[:2]
+    dist = np.linalg.norm(d, axis=1)
+    ang = 2 * np.arctan(0.3 / dist)
+    R = Rays(cams[:2], d / dist[:, None], ang, ang, ang * 881, np.full(2, 0.8), np.arange(2), np.full((2, 1), 0.95), np.zeros(2, bool),
+             np.ones(2, bool), [("f0", {}), ("f1", {})])
+    return R, cams
+
+
+def test_crossing_of_far_rays_is_no_sign_when_near_photos_show_nothing():
+    R, cams = crossing()
+    s = make_sign(R, [0, 1], np.array([20, 0, 1.0]))
+    assert np.linalg.norm(s.pos - [20, 0, 1]) < 0.1
+    assert len(drop_ghosts(with_photos(R, cams[:2]), [s])) == 1             # nothing speaks against it
+    assert drop_ghosts(with_photos(R, cams), [s]) == []
+    R = with_photos(R, cams)
+    assert drop_ghosts(R, associate(R)) == []                               # the order of locate_v2.py
+    R.cam_time[2:] += 86400                                                 # another day: the sign may have been temporary
+    assert len(drop_ghosts(R, [s])) == 1
+
+
+def test_a_sign_that_near_photos_show_is_kept():
+    cams = street()
+    R, k, _ = rays_of(cams, [sign(20, 4, 1.4, "283", 270)])
+    assert len(associate(with_photos(R, cams))) == 1
+
+
+def test_one_sign_split_in_two_is_folded_but_plates_are_not():
+    R, k, _ = rays_of(street(), [sign(20, 4, 1.4, "283", 270), sign(20, 4, 0.75, "283", 270)])
+    top, low = np.flatnonzero(k == 0), np.flatnonzero(k == 1)
+    p = np.array([20, 4, 1.4])
+    parts = [make_sign(R, top[::2], p), make_sign(R, top[1::2], p), make_sign(R, low, p - [0, 0, 0.65])]
+    out = fold_doubles(R, parts)
+    assert sorted(len(s.members) for s in out) == sorted([len(top), len(low)])
+
+
+def test_two_panels_side_by_side_on_one_post_are_two_signs():
+    """Two chevrons at an angle: no photo has a box of both, their facings differ by 57 degrees."""
+    a, b = sign(20, 4, 0.6, "625", 241), sign(20.2, 4, 0.6, "625", 298)
+    cams = street()
+    parts = []
+    for s, half in ((a, cams[:4]), (b, cams[4:])):
+        R, _, _ = rays_of(half, [s])
+        parts.append(R)
+    n = len(parts[0].c)
+    join = lambda k: np.concatenate([getattr(parts[0], k), getattr(parts[1], k)])
+    R = Rays(*(join(k) for k in ("c", "d", "ang_h", "ang_w", "box_h", "conf")), np.r_[parts[0].frame, parts[1].frame + 4],
+             *(join(k) for k in ("V", "weak", "sure")), parts[0].ref + parts[1].ref)
+    signs = [make_sign(R, range(n), a["p"]), make_sign(R, range(n, len(R.c)), b["p"])]
+    for s, f in zip(signs, (241, 298)):
+        s.facing = math.radians(f)
+    assert len(fold_doubles(R, signs)) == 2
+    signs[1].facing = signs[0].facing + math.radians(10)
+    assert len(fold_doubles(R, signs)) == 1
+
+
+def test_far_too_small_for_its_class_is_a_crossing_only_when_other_signs_explain_it():
+    R, cams = crossing()
+    s = make_sign(R, [0, 1], np.array([20, 0, 1.0]))
+    far = [make_sign(R, [k], s.pos + 2 * (s.pos - R.c[k])) for k in (0, 1)]          # the two true signs, behind the crossing
+    for f, k in zip(far, (0, 1)):
+        f.pos = R.c[k] + 3 * (s.pos - R.c[k])
+    size = lambda h, sd: (h * s.size, sd)
+    assert ghost(R, s, size=size(2, 0.12), others=far)
+    assert not ghost(R, s, size=size(2, 0.12))                  # nothing behind it: a small sign, or a wrong class
+    assert not ghost(R, s, size=size(2, 0.12), others=far[:1])  # one sign explains only one of the rays
+    assert not ghost(R, s, size=size(2, 0.3), others=far)       # a class of many sizes says nothing
+    assert not ghost(R, s, size=size(1.2, 0.12), others=far)
+
+
 def test_sigma_covers_the_error():
     err, sd = [], []
     for _ in range(25):
@@ -175,6 +254,23 @@ def test_two_models_with_a_shift_become_one_layer():
     assert np.linalg.norm(d) < 0.35
 
 
+def test_a_model_on_the_field_stays_on_the_mosaic():
+    """The other model comes to it; the uncertainty is that of the field at the place."""
+    models, lists, signs = two_models(np.array([1.6, -0.9]))
+    models[0].shift0 = np.array([0.9, 1.4])          # far from what GPS says
+    models[0].field_good = 0.9
+    good = np.zeros((3, 8), int); good[:, :3] = 1    # evidence up to x = 25
+    models[0].trusted = pickle.loads(pickle.dumps(FieldTrust(dict(good=good.tolist(), origin=[0, -10], step=10))))
+    adj, _ = xm.align(models, lists, np.array([-0.7, -0.6]))
+    assert np.abs(adj.p[:4]).max() < 0.1
+    flat, pos, mod = xm.sign_table(lists)
+    place = xm.place_sigma(models, mod, pos)
+    assert np.isnan(place[mod == 1]).all() and set(place[mod == 0]) == set(xm.SIGMA_TRUST)
+    for k in np.flatnonzero(mod == 0):
+        _, rel, tot, _ = xm.combine(flat, pos, mod, [k], adj, place)
+        assert np.trace(tot - rel) / 2 == pytest.approx(place[k] ** 2)
+
+
 def test_shared_photos_find_the_scale():
     models, lists, signs = two_models(np.array([0.5, 0.4]), scale=1.04, shared=range(0, 9))
     adj, ties = xm.align(models, lists, np.zeros(2), signs=False)
@@ -225,6 +321,11 @@ def test_class_rule_is_the_one_of_locate_signs():
     assert class_of(d, codes) == ("220-10", "g", 0.85)
     d["gtsign"][0][2] = 0.7
     assert class_of(d, codes) is None and sum(class_votes(d, codes).values()) < 0.5
+
+
+def test_classes_that_are_no_traffic_signs_give_no_code():
+    d = row(0, [0, 0, 1, 1], pnx=("bad", "", 0.9), g=("219", "-", 0.99))
+    assert class_of(d, set()) is None and "-" not in class_votes(d, set())
 
 
 def test_two_views_of_one_sign_in_a_photo_are_one_entry():
@@ -278,6 +379,14 @@ def test_command_line(tmp_path, jobs):
     f, = json.loads((tmp_path / "o/signs.geojson").read_text())["features"]
     x, y = Transformer.from_crs("EPSG:4326", "EPSG:25832", always_xy=True).transform(*f["geometry"]["coordinates"])
     assert math.hypot(x - 400060, y - 5270005) < 0.3 and f["properties"]["traffic_sign"] == "DE:283"
+    # without a field in shifts.json the default is the present placement too; the shift not applied is in sigma_m
+    out = {}
+    for how in ("auto", "adjusted"):
+        locate_v2.main([str(sec), "--out", str(tmp_path / how), "--weights", str(w), "--jobs", str(jobs), "--crs", "EPSG:25832", "--placement", how, "--no-check"])
+        out[how], = json.loads((tmp_path / how / "signs.geojson").read_text())["features"]
+    assert out["auto"]["geometry"] == f["geometry"] and out["auto"]["properties"]["placement"] == "present"
+    assert out["adjusted"]["geometry"] != f["geometry"] and out["adjusted"]["properties"]["placement"] == "adjusted"
+    assert out["auto"]["properties"]["sigma_m"] > out["adjusted"]["properties"]["sigma_m"]
     rows = (tmp_path / "o/sign_photos.csv").read_text().splitlines()
     assert any("a_011.jpg,expected_not_seen" in r for r in rows)
     assert {p.name for p in (tmp_path / "o").iterdir()} >= {"signs.geojson", "sign_photos.csv", "tie_points.json", "report.json"}

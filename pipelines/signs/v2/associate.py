@@ -22,6 +22,15 @@ PAIRS_PER_DET = 14
 MIN_SUPPORT = 0.8       # summed support (1 per perfect detection) of a new sign: two rays must fit well, three may be so-so
 SINGLE_ANGLE = 4.0      # below this angle between its rays (deg) the position rests on the size of the sign
 SINGLE_BOX = 35         # px: sign seen from one place only
+FV = 1280 / 2 / math.tan(math.radians(36))   # focal length of the detector views (px)
+MISS_RANGE = (2.0, 18.0)          # a photo in this range (m) ...
+MISS_ANGLE = math.radians(55)     # ... less than this off the face ...
+MISS_BOX = 30.0                   # ... with the sign at least this high (px) should have a box
+RIDE_S = 900.0                    # photos of one ride (s)
+DOUBLE_M = 0.4                    # m, see fold_doubles()
+TINY = (-0.5, 0.2)                # log of size / class size, and the largest spread of the class, see ghost()
+BEHIND = math.radians(0.5)        # a ray that passes another sign this close may as well be a box of that sign
+GHOST_FAR = 12.0                  # m, see is_ghost()
 
 
 class ClassIndex:
@@ -50,6 +59,9 @@ class Rays:
     weak: np.ndarray
     sure: np.ndarray
     ref: list              # (frame stem, row dict)
+    cams: np.ndarray = None    # (n, 3) all photos of the model that went through the detector, also those without a box
+    cam_frame: np.ndarray = None   # their index into the frames of the model
+    cam_time: np.ndarray = None    # capture time (s)
 
 
 @dataclass
@@ -67,6 +79,7 @@ class Sign:
     model: int = -1
     cam_z: float = 0.0
     extra: dict = field(default_factory=dict)
+    tiny: bool = False       # few boxes, far too small for its class: see tiny()
 
 
 def build_rays(model, conv, run, classes: ClassIndex) -> Rays:
@@ -89,8 +102,10 @@ def build_rays(model, conv, run, classes: ClassIndex) -> Rays:
         for name, p in r["votes"].items():
             V[i, classes.ix[name]] = p
     m = np.array(meta, float).reshape(-1, 6)
+    ran = np.array([k for k, f in enumerate(model.frames) if f in run], int)
+    times = model.times if model.times is not None else np.zeros(len(model.frames))
     return Rays(np.array(c).reshape(-1, 3), np.array(d).reshape(-1, 3), m[:, 0], m[:, 1], m[:, 2], m[:, 3],
-                np.array(fr, int), V, m[:, 4] > 0, m[:, 5] > 0, ref)
+                np.array(fr, int), V, m[:, 4] > 0, m[:, 5] > 0, ref, model.centres[ran].reshape(-1, 3), ran, times[ran])
 
 
 def class_match(a, b):
@@ -202,6 +217,137 @@ def make_sign(R: Rays, mem, p0, sizes=None) -> Sign:
                 cam_z=float(np.median(R.c[mem][near, 2])))
 
 
+def misses(R: Rays, s: Sign, taken=None):
+    """Photos of the same ride that should show the sign but have no box there: their distances (m). Same ride: within
+    RIDE_S of a photo that shows it (temporary signs are gone on another day). `taken`: boxes that belong to other signs."""
+    if R.cams is None or not len(R.cams) or s.facing_sd > math.radians(40):
+        return np.zeros(0)
+    mem = np.asarray(s.members)
+    v = R.cams - s.pos
+    dist = np.linalg.norm(v, axis=1)
+    off = np.abs((np.arctan2(v[:, 1], v[:, 0]) - s.facing + math.pi) % (2 * math.pi) - math.pi)
+    ok = (np.hypot(v[:, 0], v[:, 1]) > MISS_RANGE[0]) & (dist < MISS_RANGE[1]) & (off < MISS_ANGLE) & (s.size * FV / np.maximum(dist, 0.1) > MISS_BOX)
+    ok &= ~np.isin(R.cam_frame, R.frame[mem])
+    t = R.cam_time[np.isin(R.cam_frame, R.frame[mem])]
+    out = []
+    for k in np.flatnonzero(ok):
+        if not len(t) or np.abs(t - R.cam_time[k]).min() > RIDE_S:
+            continue
+        i = np.flatnonzero(R.frame == R.cam_frame[k])
+        if len(i):
+            u = s.pos - R.c[i]
+            a = np.arccos(np.clip((u * R.d[i]).sum(1) / dist[k], -1, 1))
+            lim = np.full(len(i), max(math.radians(2.5), 0.6 / dist[k]))
+            if taken is not None:
+                lim[taken[i]] = 0.6 * s.size / dist[k]
+            if ((a < lim) & (class_match(R.V[i], np.broadcast_to(s.votes, R.V[i].shape)) > 0.4)).any():
+                continue
+            # a box of the right size exactly there, whatever its class: something stands there, only its name differs
+            lr = np.abs(np.log(2 * np.tan(R.ang_h[i] / 2) * dist[k] / s.size))
+            if ((a < 0.6 * s.size / dist[k]) & (lr < 0.7)).any():
+                continue
+        out.append(dist[k])
+    return np.array(out)
+
+
+def is_ghost(seen, missed) -> bool:
+    """Rays of two signs far away can cross in front of both. Such a point is seen from far only, and photos that pass
+    close to it show nothing. `seen`, `missed`: distances of the photos with a clear box and of those without any."""
+    seen, missed = np.asarray(seen, float), np.asarray(missed, float)
+    if not len(seen):
+        return True
+    nearer = int((missed < 0.8 * seen.min()).sum())
+    if seen.min() > GHOST_FAR:
+        return nearer >= max(1, 0.25 * len(seen))
+    return nearer >= 3 and nearer > 0.6 * len(seen)
+
+
+def behind(R: Rays, s: Sign, others) -> bool:
+    """Does every clear box of `s` point at another sign of its class further away? Then those signs explain all of it.
+    At least two different ones: rays to a single sign meet at that sign."""
+    hit = set()
+    for i in s.members:
+        if R.weak[i]:
+            continue
+        dist, ok = np.linalg.norm(s.pos - R.c[i]), False
+        for k, o in enumerate(others):
+            v = o.pos - R.c[i]
+            far = np.linalg.norm(v)
+            if (far > dist + 1 and math.acos(max(-1.0, min(1.0, float(v @ R.d[i]) / far))) < BEHIND
+                    and class_match(o.votes, s.votes)[0] > 0.4):
+                hit.add(k); ok = True
+        if not ok:
+            return False
+    return len(hit) >= 2
+
+
+def tiny(R: Rays, s: Sign, size) -> bool:
+    """Far too small for a class whose signs all have one size, and only few boxes say so. `size`: (height, spread)."""
+    return (size is not None and not s.single and size[1] <= TINY[1] and (~R.weak[np.asarray(s.members)]).sum() <= 5
+            and math.log(s.size / size[0]) < TINY[0])
+
+
+def ghost(R: Rays, s: Sign, taken=None, size=None, others=()) -> bool:
+    """`size`: (height, spread) of the class, once it is known: a crossing of chance is also too small. `others`: the
+    other signs of the model."""
+    mem = np.asarray(s.members)
+    mem = mem[~R.weak[mem]]
+    if len(mem) > 8:
+        return False
+    missed = misses(R, s, taken)
+    seen = np.linalg.norm(R.c[mem] - s.pos, axis=1)
+    # the crossing lies in front of the true signs, so the sign comes out too small
+    small = size is not None and not s.single and math.log(s.size / size[0]) < -max(0.3, 2 * size[1])
+    # far too small: enough without such a photo when other signs explain all boxes
+    return is_ghost(seen, missed) or bool(small and len(missed) and missed.min() < 0.8 * seen.min()) or tiny(R, s, size) and behind(R, s, others)
+
+
+def one_face(R: Rays, a: Sign, b: Sign) -> bool:
+    """Do two signs at one place hold boxes of one face? Their boxes in common photos lie on each other (side by side:
+    two panels). Without a common photo only nearly the same facing says so: two chevrons on one post look apart."""
+    fa = {int(R.frame[i]): i for i in a.members}
+    gap = [math.acos(max(-1.0, min(1.0, float(R.d[i] @ R.d[fa[int(R.frame[i])]])))) / max(R.ang_h[i], R.ang_h[fa[int(R.frame[i])]])
+           for i in b.members if int(R.frame[i]) in fa]
+    return float(np.median(gap)) < 0.8 if gap else angdiff(a.facing, b.facing) < math.radians(30)
+
+
+def fold_doubles(R: Rays, signs, sizes=None):
+    """One sign whose rays went to two: boxes of two shapes on one sign, or views from left and right that gave two
+    facings. Same class and height, less than DOUBLE_M apart. Plates one above the other differ in height; back to back
+    they differ in facing."""
+    out = sorted(signs, key=lambda s: -len(s.members))
+    k = 0
+    while k < len(out):
+        a = out[k]
+        for b in out[k + 1:]:
+            d = a.pos - b.pos
+            if (math.hypot(d[0], d[1]) < DOUBLE_M and abs(d[2]) < 0.2 and angdiff(a.facing, b.facing) < math.radians(70)
+                    and class_match(a.votes, b.votes)[0] > 0.6 and one_face(R, a, b)):
+                best = {}
+                for i in [*a.members, *b.members]:    # one box per photo: the one with more of the sign
+                    f = int(R.frame[i])
+                    if f not in best or (not R.weak[i], R.conf[i] * R.ang_h[i]) > (not R.weak[best[f]], R.conf[best[f]] * R.ang_h[best[f]]):
+                        best[f] = i
+                n = make_sign(R, sorted(best.values()), a.pos, sizes)
+                n.single, n.model, n.tiny = a.single and b.single, a.model, a.tiny and b.tiny
+                out[k] = a = n
+                out = [o for o in out if o is not b]
+        k += 1
+    return out
+
+
+def drop_ghosts(R: Rays, signs, sizes=None):
+    """Second look once all signs are known: a box near the place may belong to a neighbour, and the size is known."""
+    out = sorted(signs, key=lambda s: -len(s.members))
+    for s in reversed(list(out)):
+        taken = np.zeros(len(R.c), bool)
+        taken[[i for o in out if o is not s for i in o.members]] = True
+        if ghost(R, s, taken, (sizes or {}).get(int(s.votes.argmax())), [o for o in out if o is not s]):
+            out = [o for o in out if o is not s]
+    keep = {id(s) for s in out}
+    return [s for s in signs if id(s) in keep]
+
+
 def associate(R: Rays, sizes=None, classes: ClassIndex | None = None) -> list[Sign]:
     """All signs of one model. `sizes`: class column -> (height m, spread) learned from well seen signs."""
     n = len(R.c)
@@ -239,13 +385,14 @@ def associate(R: Rays, sizes=None, classes: ClassIndex | None = None) -> list[Si
                 if len(m2) < 2 or set(m2.tolist()) == set(sg.members):
                     break
                 sg = make_sign(R, m2, sg.pos, sizes)
-            if (~R.weak[sg.members]).sum() < 2 or s2 < MIN_SUPPORT:
+            if (~R.weak[sg.members]).sum() < 2 or s2 < MIN_SUPPORT or ghost(R, sg):
                 continue
             alive[sg.members] = False
             signs.append(sg)
     signs = reassign(R, signs, sizes)
     signs = split_faces(R, merge_split(R, signs, sizes), sizes)
     signs = split_crossings(R, merge_split(R, signs, sizes), classes, sizes)   # a face may have two parts now
+    signs = drop_ghosts(R, signs)
     signs = confirm(R, absorb_weak(R, signs + singles(R, signs, sizes), sizes), sizes)
     for s in signs:
         s.single = s.single or s.angle < SINGLE_ANGLE

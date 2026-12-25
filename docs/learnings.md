@@ -211,9 +211,12 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
 
 ## Traffic signs
 
-- The models find and name signs well enough; most errors come from placing them. In a random sample 69 of 72 signs were
-  real, 5 stood clearly in the wrong place and 3 to 5 had the wrong class. 82 of 87 readable signs within about 20 m of 62
-  photos were in the layer (R-284, judged by an agent, before the fixes that are in work).
-- The main error is a ghost: rays to two distant signs cross where no sign stands (R-284).
+- The models find and name signs well enough; most errors come from placing them. In a random sample 68 of 70 signs were
+  real, 5 stood in the wrong place and 5 more were unclear (R-294, judged by an agent). 82 of 87 readable signs within
+  about 20 m of 62 photos were in the layer before the ghost rule (R-284).
+- The main error is a ghost: rays to two distant signs cross where no sign stands (R-284). Near photos that show nothing
+  and signs of the same class behind the place give it away. Size alone does not, it also hits real signs (D-172).
+- A sign is as good as the mosaic next to it: about 0.25 m where the section has a displacement field, 1.4 m where not
+  (estimated, R-295). The rays themselves repeat to 0.05 m.
 - One layer for the whole survey (`pipelines/signs/locate_v2.py`) leaves fewer duplicates than merged layers per section: 1
   instead of 31 suspicious pairs closer than 1.5 m (R-263).

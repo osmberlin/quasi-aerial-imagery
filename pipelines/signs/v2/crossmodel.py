@@ -15,6 +15,11 @@ SIGMA_GPS = 0.6          # std of the GPS fit of one model around the GPS offset
                          # scale, as the displacement at the RMS radius of the model
 SIGMA_COMMON = 0.5       # std of that common offset around its expected value
 SIGMA_BEND = 0.25        # a model is not rigid: std of the position of one sign relative to its model (m, per axis)
+SIGMA_REL = 0.1          # the same for the reported position: signs from disjoint photos of one model differ by 0.05 m p50, 0.19 m p90
+SIGMA_FIELD = (0.1, 0.3) # std of the shift, rotation and scale of a model that a field already put on the reference: with
+                         # evidence of its own on at least half of the ground, and with less. It must stay on the mosaic.
+SIGMA_TRUST = (0.2, 0.5) # std (m, per axis) of the place itself where the field has evidence and where it has none:
+                         # held-out markings 0.22 m p50, 0.46 m p90 and 0.6 m p50, 1.0 m p90 (R-280)
 SIGMA_LINK = 0.4         # overlap link of align_models.py
 SIGMA_PHOTO = 0.15       # one shared photo in two models (they agree to 0.02 to 0.1 m after a similarity)
 PHOTO_TIES = 10          # at most this many shared photos per model pair, spread evenly
@@ -130,6 +135,8 @@ def link_ties(models):
     for a, m in enumerate(models):
         for other, d, score in m.links:
             b = ix[f"{m.section}/{other}"]
+            if m.field_good is not None and models[b].field_good is not None:
+                continue
             dist, _ = cKDTree(models[b].centres[:, :2]).query(m.centres[:, :2])
             at = m.centres[dist <= dist.min() + 5.0, :2].mean(0)
             # s_a - s_b = d for raw positions, so raw_b - raw_a = d
@@ -154,6 +161,11 @@ def solve_shifts(models, ties, expected, rounds=12, similarity=True):
     for t in ties:
         add([(4 * t["a"], adj.B(t["a"], t["pa"])), (4 * t["b"], -adj.B(t["b"], t["pb"]))], np.asarray(t["pb"][:2]) - t["pa"][:2], t["sd"], True)
     for i, m in enumerate(models):
+        if m.field_good is not None:      # the field has used GPS, patches and links; do not pull against it
+            sd_f = SIGMA_FIELD[0 if m.field_good >= 0.5 else 1]
+            add([(4 * i, I)], np.zeros(2), sd_f, True)
+            add([(4 * i + 2, I)], np.zeros(2), sd_f if similarity else 1e-4, False)
+            continue
         if m.anchored >= 3:
             add([(4 * i, I)], np.zeros(2), SIGMA_ANCHORED, True)
         add([(4 * i, I), (4 * M, -I)], -m.shift0, SIGMA_GPS, True)
@@ -369,24 +381,44 @@ def merge_signs(models, signs_by_model, adj, box_of):
     return flat, pos, mod, list(cluster.values())
 
 
-def combine(flat, pos, mod, members, adj):
+def place_sigma(models, mod, xy):
+    """Std (m, per axis) of the place of each estimate against the reference, from the field; NaN for models without one."""
+    out = np.full(len(mod), np.nan)
+    for m in np.unique(mod) if len(mod) else []:
+        if models[m].trusted is not None:
+            k = np.flatnonzero(mod == m)
+            out[k] = np.where(models[m].trusted(xy[k]), *SIGMA_TRUST)
+    return out
+
+
+def combine(flat, pos, mod, members, adj, place=None):
     """Position of one physical sign from its estimates in several models: weighted by their covariance, where every
-    model may be bent by SIGMA_BEND; the covariance adds what is unknown about the models as a whole."""
+    model may be bent by SIGMA_REL; the covariance adds what is unknown about the models as a whole. `place`: see
+    place_sigma(); estimates from where the field has evidence then count more, and the total is what the field leaves open."""
+    own = {k: np.eye(2) * SIGMA_REL ** 2 for k in members}
+    if place is not None and len(members) > 1:
+        for k in members:
+            own[k] = own[k] + (np.eye(2) * place[k] ** 2 if np.isfinite(place[k]) else adj.cov(mod[k], pos[k]))
     N, b, W = np.zeros((2, 2)), np.zeros(2), {}
     for k in members:
-        w = np.linalg.inv(flat[k].cov[:2, :2] + np.eye(2) * SIGMA_BEND ** 2)
+        w = np.linalg.inv(flat[k].cov[:2, :2] + own[k])
         N += w; b += w @ pos[k]; W[k] = np.trace(w)
     rel = np.linalg.inv(N)
     p = rel @ b
     for _ in range(3):  # downweight an estimate that disagrees
         N, b = np.zeros((2, 2)), np.zeros(2)
         for k in members:
-            w = np.linalg.inv(flat[k].cov[:2, :2] + np.eye(2) * SIGMA_BEND ** 2)
+            w = np.linalg.inv(flat[k].cov[:2, :2] + own[k])
             r = pos[k] - p
             w = w / (1 + float(r @ w @ r) / 4)
             N += w; b += w @ pos[k]; W[k] = np.trace(w)
         rel = np.linalg.inv(N); p = rel @ b
     tot = sum(W.values())
+    if place is not None and len(members) > 1:   # what the estimates themselves leave open, without the place
+        rel = sum((W[k] / tot) ** 2 * (flat[k].cov[:2, :2] + np.eye(2) * SIGMA_REL ** 2) for k in members)
+    if place is not None and all(np.isfinite(place[k]) for k in members):
+        # one reference and one mosaic behind all of them: their errors are taken as fully correlated
+        return p, rel, rel + np.eye(2) * sum(W[k] / tot * place[k] for k in members) ** 2, W
     # the models as a whole: their joint covariance at this point, weighted like the estimates
     J = np.zeros((2, len(adj.C)))
     for k in members:

@@ -24,7 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from v2 import crossmodel as xm  # noqa: E402
 from v2 import output as op  # noqa: E402
 from v2.checks import split_repeat  # noqa: E402
-from v2.associate import ClassIndex, associate, build_rays, learn_sizes, make_sign  # noqa: E402
+from v2.associate import ClassIndex, associate, build_rays, drop_ghosts, fold_doubles, learn_sizes, make_sign, tiny  # noqa: E402
 from v2.detections import load_pnx_codes, load_run  # noqa: E402
 from v2.poses import load_section  # noqa: E402
 
@@ -71,8 +71,10 @@ def main(argv=None):
     ap.add_argument("--crs", help="map CRS for all sections (default: UTM zone of the first section)")
     ap.add_argument("--jobs", type=int, default=2)
     ap.add_argument("--epoch", type=float, default=2026.7, help="year of the photos, for the plate motion since 1989")
-    ap.add_argument("--keep-shifts", action="store_true",
-                    help="write positions with the present shifts.json (they sit on the present mosaics), use the new shifts only for merging")
+    ap.add_argument("--placement", choices=("auto", "present", "adjusted"), default="auto",
+                    help="auto: signs of sections with a field in shifts.json stay on it, signs of sections without one keep the placement "
+                         "of their present mosaic; present: all keep it; adjusted: all get the new shifts")
+    ap.add_argument("--keep-shifts", action="store_const", const="present", dest="placement", help="same as --placement present")
     ap.add_argument("--no-check", action="store_true", help="skip the cross validation on held-out signs")
     args = ap.parse_args(argv)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -114,13 +116,18 @@ def main(argv=None):
     t1 = time.time()
     sizes = learn_sizes([s for lst in signs for s in lst], classes)
     for R, lst in zip(rays, signs):
+        # before the class size pulls on them: a wrong size is what gives a ghost away. A sign seen from one place has no
+        # size of its own, its distance is only right with the class size
+        fine = {id(s) for s in drop_ghosts(R, [s for s in lst if not s.single], sizes)}
+        lst[:] = [s for s in lst if s.single or id(s) in fine]
         for k, s in enumerate(lst):
             n = make_sign(R, s.members, s.pos, sizes)
-            n.single, n.model = s.single, s.model
+            n.single, n.model, n.tiny = s.single, s.model, tiny(R, s, sizes.get(int(s.votes.argmax())))
             split = np.trace(s.cov[:2, :2]) - np.trace(n.cov[:2, :2])
             if split > 0 and not s.single:    # keep what merge_split added
                 n.cov = n.cov + np.diag([split / 2, split / 2, 0])
             lst[k] = n
+        lst[:] = fold_doubles(R, drop_ghosts(R, lst, sizes), sizes)
     clock["sizes"] = time.time() - t1
 
     # shifts between the models
@@ -146,6 +153,7 @@ def main(argv=None):
     # one sign per physical sign
     t1 = time.time()
     flat, pos, mod, clusters = xm.merge_signs(models, signs, adj, box_of)
+    place = xm.place_sigma(models, mod, np.array([s.pos[:2] for s in flat]).reshape(-1, 2))
     to_ll = Transformer.from_crs(crs, "EPSG:4326", always_xy=True)
     detected = [set(fl) for fl in files]
     cams = dict(xyz=np.vstack([np.column_stack([adj.move(i, m.centres), m.centres[:, 2]]) for i, m in enumerate(models)]),
@@ -163,7 +171,7 @@ def main(argv=None):
     out = []
     for cl in clusters:
         cl = sorted(cl, key=lambda k: (flat[k].single, flat[k].cov[0, 0] + flat[k].cov[1, 1]))
-        p, rel, tot, W = xm.combine(flat, pos, mod, cl, adj)
+        p, rel, tot, W = xm.combine(flat, pos, mod, cl, adj, place)
         w = np.array([W[k] for k in cl])
         f = np.array([flat[k].facing for k in cl]); fw = w / np.array([flat[k].facing_sd for k in cl]) ** 2
         facing = math.atan2((fw * np.sin(f)).sum(), (fw * np.cos(f)).sum())
@@ -226,9 +234,8 @@ def main(argv=None):
     feats, rows_csv = [], []
     for sid, o in enumerate(out):
         best = max((e for e in o["table"].values() if e.get("row")), key=lambda e: e["row"]["conf"] * e["row"]["box_h"] * (0.3 if e["row"]["weak"] else 1))
-        q = o["p"].copy()
-        if args.keep_shifts:
-            q = adj.unmove(int(mod[o["cl"][0]]), q)[0]
+        q, placed = place_of(o["p"], [int(mod[k]) for k in o["cl"]], models, adj, args.placement)
+        o["tot"] = o["tot"] + np.outer(q - o["p"], q - o["p"])   # what the present mosaic is probably off counts as uncertainty
         lon, lat = to_ll.transform(float(q[0]), float(q[1]))
         st = Counter(e["status"] for e in o["table"].values())
         n_seen = st["seen"] + st["weak"]
@@ -246,14 +253,14 @@ def main(argv=None):
             "gtsign_share": round(len(gts) / len(o["rows"]), 2),
             "parking_relevant": o["code"].startswith(op.PARKING),
             "position": "single-view (size)" if o["single"] else "triangulated",
-            "sigma_m": round(sm, 2), "sigma_rel_m": round(math.sqrt(o["rel"].trace() / 2), 2),
+            "placement": placed, "sigma_m": round(sm, 2), "sigma_rel_m": round(math.sqrt(o["rel"].trace() / 2), 2),
             "cov_xx": round(float(o["tot"][0, 0]), 4), "cov_xy": round(float(o["tot"][0, 1]), 4), "cov_yy": round(float(o["tot"][1, 1]), 4),
             "max_ray_angle_deg": round(o["angle"]), "spread_m": round(float(np.median(miss)), 2) if miss else None,
             "facing_deg": round(op.map_deg(o["facing"])), "facing_sigma_deg": round(math.degrees(o["fsd"])),
             "height_m": round(o["height"], 1), "sign_size_m": round(o["size"], 2),
             "n_photos": n_seen, "n_frames": n_seen, "n_detections": len(o["rows"]), "n_expected_not_seen": st["expected_not_seen"],
             "seen_share": None if ratio is None else round(ratio, 2),
-            "doubtful": bool(o["single"] and ratio is not None and ratio < 0.34 or n_seen <= 3 and ratio is not None and ratio < 0.25),
+            "doubtful": bool(all(flat[k].tiny for k in o["cl"]) or o["single"] and ratio is not None and ratio < 0.34 or n_seen <= 3 and ratio is not None and ratio < 0.25),
             "det_conf_max": max(r["conf"] for r in o["rows"]),
             "models": ",".join(sorted({models[mod[k]].key for k in o["cl"]})), "sections": ",".join(secs),
             "colmap_model": models[mod[o["cl"][0]]].name[1:], "section": best["section"],
@@ -275,6 +282,15 @@ def main(argv=None):
     write_ties(args.out / "tie_points.json", crs, models, adj, ties)
     write_report(args.out / "report.json", args, crs, models, signs, clusters, feats, rows_csv, sizes, classes, expected, adj, ties, check, repeat, sec_time, clock, t0, left_out)
     print(f"{len(feats)} signs from {len(args.sections)} sections in {time.time() - t0:.0f} s -> {args.out / 'signs.geojson'}")
+
+
+def place_of(p, ms, models, adj, placement):
+    """Where a sign is written, and how: "field" (on the reference), "present" (as the present shifts.json puts its
+    model, so that it sits on the present mosaic) or "adjusted" (new shifts). `ms`: its models, the best one first."""
+    field = [m for m in ms if models[m].field_good is not None]
+    if placement == "adjusted" or placement == "auto" and field:
+        return p.copy(), "field" if field else "adjusted"
+    return adj.unmove((field or ms)[0], p)[0], "present"
 
 
 def write_ties(path, crs, models, adj, ties):
@@ -310,7 +326,7 @@ def write_report(path, args, crs, models, signs, clusters, feats, rows, sizes, c
     path.write_text(json.dumps(dict(
         sections=[s.name for s in args.sections], crs=crs, models=len(models), misplaced_photos_left_out=left_out, models_with_signs=sum(bool(s) for s in signs),
         signs=len(feats), signs_before_merging_models=sum(map(len, signs)), triangulated=sum(p["position"] == "triangulated" for p in P),
-        doubtful=sum(p["doubtful"] for p in P), poles=len({p["pole_id"] for p in P}), in_several_models=sum("," in p["models"] for p in P),
+        doubtful=sum(p["doubtful"] for p in P), placement=dict(Counter(p["placement"] for p in P)), poles=len({p["pole_id"] for p in P}), in_several_models=sum("," in p["models"] for p in P),
         sigma_m=dict(median=round(float(np.median(sig)), 2), p90=round(float(np.percentile(sig, 90)), 2)),
         sigma_rel_m=dict(median=round(float(np.median(rel)), 2), p90=round(float(np.percentile(rel, 90)), 2)),
         photo_status=dict(st), detection_share_by_distance=bins,

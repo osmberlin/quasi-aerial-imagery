@@ -42,6 +42,8 @@ class Model:
     links: list = field(default_factory=list)  # overlap links of align_models.py: (other name, s_self - s_other, score)
     index: dict = field(default_factory=dict)
     move0: ModelMove = None   # placement already in `centres` and `rots`; default: shift0 only
+    field_good: float = None  # share of the ground on which the field has evidence of its own; None: no field
+    trusted: object = None    # FieldTrust of that field
 
     @property
     def key(self) -> str:
@@ -51,6 +53,21 @@ class Model:
         self.index = {f: i for i, f in enumerate(self.frames)}
         if self.move0 is None:
             self.move0 = ModelMove(self.shift0)
+
+
+class FieldTrust:
+    """Lookup in the `good` grid of a field: does it have evidence of its own at xy (nearest grid point)? Outside: no."""
+
+    def __init__(self, entry: dict):
+        self.good = np.asarray(entry["good"]).astype(bool)
+        self.origin, self.step = np.asarray(entry["origin"], float), float(entry["step"])
+
+    def __call__(self, xy):
+        k = np.rint((np.atleast_2d(xy)[:, :2] - self.origin) / self.step).astype(int)
+        ok = ((k >= 0) & (k < np.array(self.good.shape[::-1]))).all(1)
+        out = np.zeros(len(k), bool)
+        out[ok] = self.good[k[ok, 1], k[ok, 0]]
+        return out
 
 
 def erp_dirs(conv: str, uv: np.ndarray, w: int, h: int) -> np.ndarray:
@@ -202,7 +219,8 @@ def load_section(scene: Path, section: str, models_dir: str, crs: str | None, ca
         out.append(Model(section, f"m{mdir.name}", [f for f, k in zip(stems, ok) if k],
                          np.column_stack([move(xy), move.scale * s * cl[:, 2]])[ok],
                          np.array([t @ level @ rots[i].T for t, i in zip(turn, use)])[ok], shift, anchored, resid,
-                         [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok], move0=move))
+                         [f for f, k in zip(stems, ok) if not k], utm[ok], tm[ok], move0=move,
+                         field_good=float(m.get("field_good", 0)) if move.field is not None else None, trusted=FieldTrust(m["field"]) if (m.get("field") or {}).get("good") else None))
         conv_of[f"m{mdir.name}"] = conv
     # overlap links of align_models.py: raw_b - raw_a = d for one point, kept as ties between the models before any placement
     by = {m.name: m for m in out}

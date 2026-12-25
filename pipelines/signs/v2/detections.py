@@ -14,6 +14,7 @@ from pathlib import Path
 import numpy as np
 
 DET_CONF_MIN = 0.30
+NO_CODE = ("", "-", "?")   # GTSIGN classes that are no traffic signs of the StVO: tow-away zone and fire brigade access boards
 F_VIEW = lambda view, hfov: view / 2 / math.tan(math.radians(hfov / 2))  # noqa: E731
 
 
@@ -29,8 +30,10 @@ def gtsign_is_new(gcode: str, pnx_codes: set) -> bool:
 
 def class_of(d: dict, pnx_codes: set):
     """(code without DE:, classifier 'p' or 'g', confidence) by the precedence of D-136, or None for a reject.
-    Same rule as key_of() of locate_signs.py."""
+    Same rule as key_of() of locate_signs.py, but the GTSIGN classes in NO_CODE never win."""
     _, gcode, gconf = d["gtsign"][0]
+    if gcode in NO_CODE:
+        gconf = 0.0
     bad = d["pnx"].startswith("bad")
     p_ok = bool(d["pnx_code"]) and d["pnx_conf"] >= 0.5 and not bad
     g_new = gconf >= 0.8 and gtsign_is_new(gcode, pnx_codes)
@@ -62,7 +65,7 @@ def class_votes(d: dict, pnx_codes: set) -> dict:
     gts = d.get("gtsign_top5") or d["gtsign"]
     for lst, w in ((pnx, 0.6), (gts, 0.4)):
         for name, code, conf in lst:
-            if code and code != "?" and not str(name).startswith("bad"):
+            if code and code not in NO_CODE and not str(name).startswith("bad"):
                 b = base(first_code(code))
                 alt[b] = alt.get(b, 0.0) + w * conf
     if win is None:
@@ -78,6 +81,8 @@ def class_votes(d: dict, pnx_codes: set) -> dict:
 def is_sure(d: dict) -> bool:
     """A sign seen from one place only is kept when GTSIGN is sure or both classifiers agree (as locate_signs.py)."""
     _, gcode, gconf = d["gtsign"][0]
+    if gcode in NO_CODE:
+        return False
     pc = first_code(d["pnx_code"]) if d["pnx_code"] else ""
     same = bool(pc) and any(g == pc or g.startswith(pc + "-") or pc.startswith(g + "-") for g in gcode.split(";"))
     return gconf >= 0.8 or (gconf >= 0.5 and same)
