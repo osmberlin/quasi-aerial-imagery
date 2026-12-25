@@ -70,7 +70,9 @@ MARKING = 4        # label group index of render_ground_ortho.py: road 1, sidewa
 
 
 def highpass(g: np.ndarray) -> np.ndarray:
-    return cv2.GaussianBlur(g, (0, 0), 1.0) - cv2.GaussianBlur(g, (0, 0), 6.0)
+    fine = cv2.GaussianBlur(g, (0, 0), 1.0)
+    fine -= cv2.GaussianBlur(g, (0, 0), 6.0)
+    return fine
 
 
 def match(tpl: np.ndarray, tmask: np.ndarray, win: np.ndarray, search_px: int):
@@ -95,12 +97,22 @@ class Model:
         self.x0, self.y1 = np.floor(b.left / RES) * RES, np.ceil(b.top / RES) * RES
         self.w, self.h = int(np.ceil((b.right - self.x0) / RES)), int(np.ceil((self.y1 - b.bottom) / RES))
         self.t = Affine(RES, 0, self.x0, 0, -RES, self.y1)
-        a = np.zeros((4, self.h, self.w), np.float32)
-        for i in range(4):
-            reproject(self.src.read(i + 1), a[i], src_transform=self.src.transform, src_crs=self.crs,
+
+        def band(i: int) -> np.ndarray:
+            a = np.zeros((self.h, self.w), np.float32)
+            reproject(self.src.read(i), a, src_transform=self.src.transform, src_crs=self.crs,
                       dst_transform=self.t, dst_crs=self.crs, resampling=Resampling.average)
-        self.grey, self.valid = a[:3].mean(0), a[3] > 200
-        self.hp = highpass(self.grey) * self.valid
+            return a
+
+        # band by band and in place: a model of 1.5 x 1.5 km has 220 million pixels here, 0.9 GB per float image
+        self.valid = band(4) > 200
+        grey = band(1)
+        for i in (2, 3):
+            grey += band(i)
+        grey /= 3
+        self.hp = highpass(grey)
+        self.hp *= self.valid
+        del grey
         lab = np.zeros((self.h, self.w), np.uint8)
         with rasterio.open(d / "ground_nearest.labels.tif") as lf:
             reproject(lf.read(1), lab, src_transform=lf.transform, src_crs=lf.crs, dst_transform=self.t,
