@@ -149,7 +149,7 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   use agree (D-161). Steps at kerbs and markings fell from 0.20 to 0.11 m and from 0.16 to 0.10 m (R-278). Where photos have
   many neighbours, "corrected" says little about a single photo: 45 % also pass with pairs displaced on purpose (R-282).
 - The steps that remain at 5 m spacing sit mostly at kerbs and point to local ground height, about 7 cm (R-283, one model).
-  Solving for it helps a little on average and makes one tile in six worse, so it is not in use (R-296).
+  Solving for it from the photos did not hold on another model and is dropped (R-298, D-176).
 - At 5 cm per cell, average 3 x 3 points of the photo (`--samples 3`, D-163). One point per cell gives speckled asphalt;
   three halve the speckle near the camera, joints of paving appear, and edges get at most 0.8 cm wider (R-281).
 - Blend in two bands. Low frequencies come from several frames, detail from the nearest. Brightness patches at frame

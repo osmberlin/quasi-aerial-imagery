@@ -114,3 +114,9 @@ sign. Check parallax and GPS before you run SfM (R-095).
 **Internal metrics instead of a measurement.** For months, seam, leak and residual numbers were tuned while no result
 had been checked against a tape measure. Internal consistency was not accuracy (D-046). Compare against something
 outside the pipeline early.
+
+**Local ground heights from the overlap of the photos.** The steps that remain at kerbs look like a wrong ground height, so
+the co-registration was extended to solve for it on a grid. Moved in memory, the steps shrank on two models. In the real
+render the gain was smaller on the model used for tuning (steps of 0.1 m or more on 51 to 44 % of the tiles), absent on
+another one, and kerbs became slightly less straight. The check that should accept only real heights rejected displaced
+pairs by a hair (R-296, R-298, D-176). An outside height model would be needed.
