@@ -643,7 +643,8 @@ def render(argv=None) -> int:
     ap.add_argument("--export-patches", type=Path,
                     help="write each frame's ground patch (colour, valid mask, distance) to this folder and stop")
     ap.add_argument("--frame-offsets", type=Path,
-                    help="JSON {frame: [east_m, north_m]}: frame i is sampled at cell + offset (from coregister_frames.py)")
+                    help="JSON {frame: [east_m, north_m]}: frame i is sampled at cell + offset (from coregister_frames.py); optional third "
+                         "value: rotation (rad); six values: also scale and tilt (1/m, two), see coregister_verified.py")
     ap.add_argument("--write-corrected-model", type=Path,
                     help="with --frame-offsets (shift only): write a COLMAP text model whose camera centres are moved by "
                          "-offset horizontally, so other tools (splat, MVS) get the co-registration; then stop")
@@ -874,6 +875,8 @@ def render(argv=None) -> int:
     offsets = None
     if args.frame_offsets:
         offsets = {k: np.asarray(v, float) for k, v in json.loads(args.frame_offsets.read_text()).items()}
+        if any(len(v) not in (2, 3, 6) for v in offsets.values()):
+            sys.exit(f"{args.frame_offsets}: expected 2, 3 or 6 values per frame")
     lift = None
     if args.raise_groups:
         with rasterio.open(args.raise_from) as src:
@@ -1048,9 +1051,11 @@ def render(argv=None) -> int:
         # ground height: inverse-distance mean over the three nearest cameras
         if offsets is not None and name in offsets:  # sample where this frame shows the cell (co-registration)
             o = offsets[name]
-            if len(o) == 3:  # shift plus small rotation about the camera
+            if len(o) in (3, 6):  # shift plus small rotation about the camera
                 rel = flat - cam_utm[i]
                 flat = flat + o[:2] + o[2] * np.column_stack([-rel[:, 1], rel[:, 0]])
+                if len(o) == 6:  # scale (height error) and tilt, which grow with the distance and its square
+                    flat = flat + o[3] * rel + rel * (rel @ o[4:])[:, None]
             else:
                 flat = flat + o
         model_xy = (flat - trans2) @ inv_rot2.T

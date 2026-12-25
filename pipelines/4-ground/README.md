@@ -10,7 +10,8 @@ what did not work: [docs/failed-explorations.md](../../docs/failed-explorations.
 |---|---|
 | [`render_ground_ortho.py`](render_ground_ortho.py) | the renderer: COLMAP model + frames + masks → RGBA GeoTIFF and a `.json` report. Blends `nearest` (sharp), `median` (clean, a little blurred), `twoband` (nearest detail on a smooth base, softer seams). Optional side files: `.labels.tif`, `.source.tif` (which frame), `.disagreement.tif` |
 | [`calibrate_camera_height.py`](calibrate_camera_height.py) | camera height from the images: the height at which neighbouring frames show the same paving at the same place |
-| [`coregister_frames.py`](coregister_frames.py) | per-frame ground offsets from optical flow between overlapping frames (`--export-patches` of the renderer in, `--frame-offsets` out) |
+| [`coregister_frames.py`](coregister_frames.py) | per-frame ground offsets from optical flow between overlapping frames (`--export-patches` of the renderer in, `--frame-offsets` out); `--method verified` for photos several metres apart, see below |
+| [`coregister_verified.py`](coregister_verified.py) | the method behind `--method verified` |
 | [`own_shadow.py`](own_shadow.py) | which frames show the rider's own shadow, and where, from capture time, GPS and heading; the renderer prefers other frames there (`--own-shadow`, D-160) |
 | [`merge_tiles.py`](merge_tiles.py) | merges tiles rendered with `--bbox` (and their side files); streams through `gdalbuildvrt` for large mosaics |
 | [`car_layer.py`](car_layer.py) | car footprints where almost every frame labels a cell as vehicle |
@@ -37,6 +38,12 @@ ground grid (`--export-patches`, `--export-part K/N` for several processes; `pat
 deleted after use), and tiles and co-registration read the patches (`--patches`). The label rules (`--exclude-groups`,
 `--wall-range`) are applied when a patch is read, so one export serves renders with different rules. `--batch FILE` renders
 many tiles in one process. `GPS_CACHE` keeps the EXIF positions of a frame folder.
+
+`coregister_frames.py --method verified --labels <labels>` is for photos about 5 m apart, where the optical flow finds
+almost nothing. It keeps the whole correlation surface of six blocks per photo pair, solves shift, heading, height and tilt
+errors of all photos together, and corrects a photo only if that also raises the likelihood of blocks its solution did not
+see (`--min-gain`). One round is enough. `--control` measures the false-match rate on displaced pairs. It writes six values
+per photo (`--frame-offsets` takes 2, 3 or 6). 2,200 photos take under a minute and 0.9 GB with 3 threads.
 
 Renders run in a grid of square tiles of about `TILE_M` metres (50) and are merged; tiles without track are skipped, a tile with its `.json` is kept on a restart, and each tile renders `TILE_MARGIN` metres (2) more than it keeps. `JOBS` tiles run side by side (default 1, 3 gives the same pixels 1.6 times faster on a free 24 GB Mac, R-221). Memory grows with the
 tile area, not with the number of frames: on a 630 x 690 m route, 16 tiles peaked at 8 GB, 40 tiles

@@ -12,7 +12,7 @@
 #
 # Usage: scene_ground.sh <scene_dir> <frames_dir> <camera_height_m> [out_dir=<scene_dir>/ground]
 # Steps 1 and 3-5 use 2-masks/segment and 4-ground; step 6 uses evaluate/. Details: README.md next to this script.
-# Env: GSD (output pixel size, default 0.02 m), RENDER_ARGS (extra renderer options), LABELS (existing label dir), ROUNDS (2), TILE_M (tile size, 50 m), TILE_MARGIN (metres rendered around each tile and dropped, 2), JOBS (tiles rendered side by side, 1),
+# Env: GSD (output pixel size, default 0.02 m), RENDER_ARGS (extra renderer options), LABELS (existing label dir), COREG (flow; verified = correlation surfaces with a held-out check, for photos several metres apart), ROUNDS (2; 1 with COREG=verified), TILE_M (tile size, 50 m), TILE_MARGIN (metres rendered around each tile and dropped, 2), JOBS (tiles rendered side by side, 1),
 #      GROUND_MODEL (npz surface, optional),
 #      REFERENCE_DIR (folder with bd_bordstein.geojson / be_fahrbahnmarkierunglinie.geojson);
 #      FETCH_REFERENCE=1 downloads them from the Berlin Straßenbefahrung WFS for the scene bbox
@@ -27,7 +27,7 @@ case "${1:-}" in -h|--help|"") sed -n '2,/^case /p' $0 | sed '$d' | sed 's/^# \{
 set -eu
 SCENE=${1:A}; FRAMES=${2:A}; HEIGHT=$3; OUT=${4:-$SCENE/ground}; OUT=${OUT:A}
 HERE=${0:A:h}; P=${PYTHON:-$HERE/.venv/bin/python}; G=$HERE/common/guarded_run.sh; R=$HERE/4-ground/render_ground_ortho.py
-ROUNDS=${ROUNDS:-2}; TILE_M=${TILE_M:-50}; TILE_MARGIN=${TILE_MARGIN:-2}; JOBS=${JOBS:-1}
+COREG=${COREG:-flow}; [ $COREG = verified ] && ROUNDS=${ROUNDS:-1}; ROUNDS=${ROUNDS:-2}; TILE_M=${TILE_M:-50}; TILE_MARGIN=${TILE_MARGIN:-2}; JOBS=${JOBS:-1}
 [ -n "${TILES:-}" ] && { echo "TILES was replaced by TILE_M (square tiles, metres)" >&2; exit 2; }
 GV=(MAX_RSS_MB=${MAX_RSS_MB:-3500} MIN_FREE_GB=${MIN_FREE_GB:-6} MAX_SWAP_GROWTH_MB=${MAX_SWAP_GROWTH_MB:-2500})
 mkdir -p $OUT
@@ -105,11 +105,14 @@ export_patches() {  # export_patches <folder> <args...>: JOBS parts of the frame
   [ $fail = 0 ] || { say "patch export failed (see $OUT/run-${dir:t}-*/)"; return 1; }
 }
 coregister() {  # coregister <round> <patches>
-  env $GV $G $OUT/run-coreg$1 $P $HERE/4-ground/coregister_frames.py --jobs $JOBS $2 $OUT/offsets_delta$1.json
+  env $GV $G $OUT/run-coreg$1 $P $HERE/4-ground/coregister_frames.py --method $COREG --labels $LABELS --jobs $JOBS $2 $OUT/offsets_delta$1.json
   $P - $OUT/offsets.tmp.json $OUT/offsets_delta$1.json <<'PYEOF'
 import json, sys
 tot = json.load(open(sys.argv[1])); d = json.load(open(sys.argv[2]))
-json.dump({k: [round(tot.get(k, [0, 0])[0] + v[0], 4), round(tot.get(k, [0, 0])[1] + v[1], 4)] for k, v in d.items()}, open(sys.argv[1], "w"))
+def add(a, b):  # 2 values: shift; 6 values: shift, rotation, scale, tilt
+    n = max(len(a), len(b))
+    return [round(x + y, 4 if i < 2 else 6) for i, (x, y) in enumerate(zip(a + [0] * (n - len(a)), b + [0] * (n - len(b))))]
+json.dump({k: add(tot.get(k, [0, 0]), v) for k, v in d.items()}, open(sys.argv[1], "w"))
 PYEOF
 }
 

@@ -12,6 +12,9 @@ samples frame i at cell + s_i (`--frame-offsets`).
 
     coregister_frames.py PATCH_DIR OUT.json [--max-dist 4 --min-cells 4000]
 Patches come from render_ground_ortho.py --export-patches.
+
+`--method verified` replaces the flow by correlation surfaces with a held-out check and also corrects height, heading and
+tilt per frame; see coregister_verified.py. It is meant for photos several metres apart, where the flow finds nothing.
 """
 from __future__ import annotations
 
@@ -90,9 +93,18 @@ def main() -> int:
                     help="per frame a shift plus a small rotation about its camera, from block-wise flow")
     ap.add_argument("--block", type=int, default=40, help="block size in cells for --rigid")
     ap.add_argument("--jobs", type=int, default=3, help="frame pairs computed side by side")
+    ap.add_argument("--method", choices=("flow", "verified"), default="flow", help="see above; the options before this one belong to flow, "
+                                                                                    "except --max-shift-m and --jobs")
+    ap.add_argument("--labels", type=Path, help="verified: label folder of the export; only cells labelled as ground are compared")
+    ap.add_argument("--min-gain", type=float, default=0.5,
+                    help="verified: log-likelihood a frame must gain on cells its solution did not see, else it stays unchanged")
+    ap.add_argument("--control", action="store_true", help="verified: use deliberately displaced pairs, to measure the false-match rate")
     args = ap.parse_args()
 
     index = read_patch_index(args.patches)
+    if args.method == "verified":
+        import coregister_verified
+        return coregister_verified.run(args, index)
     gsd = index["gsd"]
     names = list(index["frames"])
     data = {}

@@ -84,9 +84,9 @@ ground)
     mkdir -p $S/colmap/run/sparse
     ln -sfn $m $S/colmap/run/sparse/0; ln -sf $SC/colmap/helmet_mask.png $S/colmap/helmet_mask.png
     render() { GPS_CACHE=$W/gps.json GSD=$GSD JOBS=$JOBS LABELS=$SC/labels RENDER_MASK_DIR=$SC/masks-rig RENDER_ARGS=$RENDER_ARGS \
-      ROUNDS=$1 $N $PL/scene_ground.sh $S $FR $CAMERA_HEIGHT $S/ground < /dev/null >> $S/ground.log 2>&1; }
+      COREG=verified ROUNDS=$1 $N $PL/scene_ground.sh $S $FR $CAMERA_HEIGHT $S/ground < /dev/null >> $S/ground.log 2>&1; }
     # a watchdog stop (memory, disk) is not a property of the model: stop here and continue later
-    rc=0; render 2 || rc=$?
+    rc=0; render 1 || rc=$?
     grep -q "rc=99" $S/ground/run-*/monitor.log 2>/dev/null && [ $rc != 0 ] && { grep -l "WATCHDOG KILL" $S/ground/run-*/monitor.log | while read -r f; do mv $f $f.killed; done; exit 99; }
     # small models can have no frame pairs for co-registration: render them without it
     if [ $rc != 0 ]; then say "model $k: co-registration failed, rendering without"; rm -f $S/ground/offsets.tmp.json; rc=0; render 0 || rc=$?; fi
