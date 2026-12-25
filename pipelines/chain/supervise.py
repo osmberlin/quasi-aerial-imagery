@@ -150,6 +150,10 @@ def main() -> int:
                              capture_output=True, text=True, check=True).stdout.strip())
     table = Path(subprocess.run(["zsh", "-c", 'source "$1" && print -r -- $TABLE', "-", str(args.config)],
                                 capture_output=True, text=True, check=True).stdout.strip())
+    single = subprocess.run(["zsh", "-c", 'source "$1" && print -r -- ${VIDEO:+VIDEO} ${SKIP_STEPS:+SKIP_STEPS}', "-", str(args.config)],
+                            capture_output=True, text=True, check=True).stdout.split()
+    if single:
+        sys.exit(f"{' and '.join(single)} in the config: only section_step.sh knows this, call it step by step")
     root = ds / "sections"
     if old_chain():
         sys.exit(f"the old chain is running: {old_chain()}")

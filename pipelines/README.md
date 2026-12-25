@@ -69,7 +69,7 @@ container and counts a kill by the kernel as a crossed limit (R-285).
 ## Tests
 
 ```bash
-for d in 1-ingest 2-masks/segment 4-ground 5-export chain common signs; do
+for d in 1-ingest 2-masks/anonymise 2-masks/segment 3-poses 4-ground 5-export chain common signs; do
   pipelines/.venv/bin/python -m pytest -q pipelines/$d/tests; done
 pipelines/3-poses/global/.venv/bin/python -m pytest -q pipelines/3-poses/global/tests
 cd pipelines/2-masks/helmet-mask && .venv/bin/python -m pytest -q tests

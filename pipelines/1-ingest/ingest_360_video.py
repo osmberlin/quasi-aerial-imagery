@@ -389,6 +389,17 @@ def image_size(path):
     return out.stdout.strip()
 
 
+def write_photos_csv(path, selected):
+    """The same table as ingest_360_photos.py writes: alignment and signs read the GPS of a frame there."""
+    with open(path, "w") as f:
+        f.write("name,lat,lon,alt_m,capture_unix_s,gap_m_from_previous\n")
+        for before, s in zip([None, *selected], selected):
+            gap = "" if before is None else f"{float(haversine_m(before['lat'], before['lon'], s['lat'], s['lon'])):.2f}"
+            alt = f"{s['alt']:.1f}" if math.isfinite(s["alt"]) else ""
+            t = "" if s["utc"] is None else f"{s['utc']:.3f}"
+            f.write(f"frame{s['frame_index']:04d}.jpg,{s['lat']:.8f},{s['lon']:.8f},{alt},{t},{gap}\n")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(
         description=("Ingest a GoPro MAX or MAX 2 .360 video (normal or time-lapse): GPS track from "
@@ -397,7 +408,7 @@ def main(argv=None):
                      "written in one batch."),
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog=("Output: OUT_DIR/frames/frameNNNN.jpg (NNNN = 1 + candidate index, t = (NNNN-1)/FPS s "
-                "of video time), gps_samples.csv, selected_frames.csv, ingest.json, max2sphere.log.\n"
+                "of video time), gps_samples.csv, selected_frames.csv, photos.csv, ingest.json, max2sphere.log.\n"
                 "Run with pipelines/.venv/bin/python (needs numpy)."))
     p.add_argument("src", metavar="SRC.360", help="GoPro MAX or MAX 2 .360 video")
     p.add_argument("out_dir", metavar="OUT_DIR", help="output folder, created if missing")
@@ -534,6 +545,8 @@ def main(argv=None):
             alt_text = f"{s['alt']:.2f}" if math.isfinite(s["alt"]) else ""
             f.write(f"{s['frame_index']},{s['cand_index']},{s['t_s']:.3f},{s['lat']:.8f},"
                     f"{s['lon']:.8f},{alt_text},{stamp}\n")
+
+    write_photos_csv(os.path.join(out, "photos.csv"), selected)
 
     dirs = {}
     for stream, slot in zip(streams, TRACK_SLOTS):

@@ -31,3 +31,35 @@ orthophoto over them (D-162). The signs follow the same placement.
 
 Order that saves time: the models are checked before the labels step, so frames that end in no usable model are not
 segmented.
+
+## A video in place of a photo series
+
+The header of `section_step.sh` lists the settings. Example, a bike ride filmed as time-lapse with a
+GoPro MAX 2, one frame every 2 m:
+
+```bash
+DS=<run folder>                 # holds sections/<id>/
+VIDEO=<capture>.360             # ingest thins it to SPACING metres and writes photos.csv as for photos
+SPACING=2
+MASK=<helmet mask>.png
+CRS=EPSG:25832
+CAMERA_HEIGHT=1.90
+POSES=mapper                    # the global solver bent a part of this ride (2026-12-25)
+PLATES=1
+REFERENCE=ign
+SKIP_STEPS="archive"
+SKY_FROM_LABELS=1               # clouds gave two thirds of the matches
+RIG_ARGS="--rim-px 30"          # a passenger on the back seat
+```
+
+`supervise.py` plans by the photo table and refuses a config with `VIDEO` or `SKIP_STEPS`; call the steps by hand:
+
+```bash
+for s in ingest poses labels ground align signs; do pipelines/chain/section_step.sh <config.sh> <section id> $s || break; done
+```
+
+`PLATES=1` finds licence plates in the photos and adds them to the per-frame masks, so the renderer takes the place from
+another photo or leaves a hole. The photos stay as they are: features, labels and signs still see all of them. The search
+runs in the photos because the detector misses most plates in the finished image, where they are stretched. It also misses
+some in the photos, so look at the finished image before publishing it. Switched on
+later, delete `labels.done`, `ground.done` and `align.done`; the images rendered before are set aside and made again.

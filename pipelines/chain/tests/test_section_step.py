@@ -27,7 +27,7 @@ case "$*" in
   *) echo "$*" >> {calls};;
 esac
 """
-    for venv in (".venv", "3-poses/global/.venv", "2-masks/segment/.venv"):
+    for venv in (".venv", "3-poses/global/.venv", "2-masks/segment/.venv", "2-masks/anonymise/.venv"):
         python = pl / venv / "bin/python"
         python.parent.mkdir(parents=True)
         python.write_text(fake)
@@ -39,7 +39,7 @@ esac
     tools = tmp_path / "bin"
     tools.mkdir()
     for name in ("colmap", "exiftool", "sqlite3", "rsync"):
-        (tools / name).write_text("#!/bin/sh\n")
+        (tools / name).write_text(f'#!/bin/sh\necho "{name} $*" >> {calls}\n')
         (tools / name).chmod(0o755)
     ground = ds / "sections/A/models/m0/ground"
     ground.mkdir(parents=True)
@@ -91,3 +91,85 @@ def test_a_missing_orthophoto_stops_the_step_unless_it_is_optional(chain):
 
 def test_an_unknown_reference_is_a_configuration_error(chain):
     assert chain("align", REFERENCE="lgk")[0] == 78
+
+
+def test_a_video_needs_no_photo_table_and_goes_to_the_video_ingest(chain):
+    video = chain.root / "ride.360"
+    settings = {"VIDEO": video, "TABLE": "", "SOURCE": ""}
+    code, _, text = chain("ingest", **settings)
+    assert code == 78 and "ride.360" in text
+    video.touch()
+    code, calls, text = chain("ingest", **settings)
+    assert code == 0, text
+    assert "ingest_360_video.py" in calls and "stage_photos" not in calls
+    assert (chain.root / "data/sections/A/ingest.done").exists()
+
+
+@pytest.mark.parametrize("poses, tool, other", [("mapper", "pose_prior_mapper", "global_poses.py"), ("global", "global_poses.py", "pose_prior_mapper")])
+def test_the_config_chooses_the_mapper(chain, poses, tool, other):
+    code, calls, text = chain("poses", POSES=poses, GPS_HEIGHT_SD=2)
+    assert code == 0, text
+    assert tool in calls and other not in calls
+    assert ("--prior_position_std_z 2" in calls) == (poses == "mapper")
+
+
+@pytest.mark.parametrize("sd, vertical", [("0.3", True), ("200", False)])
+def test_tight_heights_mark_the_models_as_vertical(chain, sd, vertical):
+    (chain.root / "bin/colmap").write_text(f"#!/bin/sh\nmkdir -p {chain.root}/data/sections/A/scene/colmap/run/sparse/0\n")
+    code, _, text = chain("poses", POSES="mapper", GPS_HEIGHT_SD=sd)
+    assert code == 0, text
+    assert (chain.root / "data/sections/A/scene/colmap/run/sparse/0/z_up.json").exists() == vertical
+
+
+def test_sky_from_labels_segments_first_and_solves_without_the_sky(chain):
+    code, calls, text = chain("poses", SKY_FROM_LABELS=1)
+    assert code == 0, text
+    order = [calls.index(tool) for tool in ("segment_frames.py", "drop_sky_matches.py", "geometric_verifier", "global_poses.py")]
+    assert order == sorted(order)
+    assert "global_poses.py" in calls and "run/database-without-sky.db" in calls.split("global_poses.py")[1]
+    assert "segment_frames.py" not in chain("poses", SKY_FROM_LABELS=0)[1]
+
+
+def test_new_matches_repeat_the_sky_step(chain):
+    run = chain.root / "data/sections/A/scene/colmap/run"
+    run.mkdir(parents=True)
+    (run / "database.db").touch()
+    os.utime(run / "database.db", (100, 100))
+    assert "drop_sky_matches.py" in chain("poses", SKY_FROM_LABELS=1)[1]
+    (chain.root / "data/sections/A/poses.done").unlink()
+    assert "drop_sky_matches.py" not in chain("poses", SKY_FROM_LABELS=1)[1]
+    (chain.root / "data/sections/A/poses.done").unlink()
+    os.utime(run / "database.db", (4e9, 4e9))
+    assert "drop_sky_matches.py" in chain("poses", SKY_FROM_LABELS=1)[1]
+
+
+def test_ground_refuses_a_frame_without_plate_mask(chain):
+    section = chain.root / "data/sections/A"
+    (section / "posed-frames.txt").write_text("a.jpg\nb.jpg\n")
+    masks = section / "scene/masks-plates"
+    masks.mkdir(parents=True)
+    (masks / "a.jpg.png").touch()
+    code, _, text = chain("ground", PLATES=1)
+    assert code == 1 and "no plate mask for b.jpg" in text
+    (masks / "b.jpg.png").touch()
+    assert chain("ground", PLATES=1)[0] == 0
+
+
+def test_images_from_before_the_plate_masks_are_not_kept(chain):
+    section = chain.root / "data/sections/A"
+    (section / "posed-frames.txt").write_text("a.jpg\n")
+    (section / "scene/masks-plates").mkdir(parents=True)
+    (section / "scene/masks-plates/a.jpg.png").touch()
+    old = section / "models/m0/ground"
+    (old / "cars.geojson").touch()
+    python = chain.root / "pipelines/.venv/bin/python"
+    python.write_text(python.read_text().replace("case \"$*\" in\n", "case \"$*\" in\n  *usable_models*) echo 0 20;;\n", 1))
+    render = chain.root / "pipelines/scene_ground.sh"
+    render.write_text(f"#!/bin/sh\necho render >> {chain.root}/renders\ntouch $4/ground_twoband.tif $4/cars.geojson\n")
+    render.chmod(0o755)
+    renders = lambda: (chain.root / "renders").read_text().count("render") if (chain.root / "renders").exists() else 0
+    for plates, expected in ((0, 0), (1, 1), (1, 1)):  # kept, made again, kept
+        (section / "ground.done").unlink(missing_ok=True)
+        code, _, text = chain("ground", PLATES=plates)
+        assert code == 0 and renders() == expected, text
+    assert len(list((section / "models/m0").glob("ground.before-plates-*/ground_twoband.tif"))) == 1

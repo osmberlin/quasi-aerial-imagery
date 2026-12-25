@@ -104,6 +104,15 @@ def test_stop_file(dataset):
     assert "stopped on request" in (dataset / "sections/ALERT.txt").read_text()
 
 
+@pytest.mark.parametrize("setting", ["VIDEO=a.360", 'SKIP_STEPS="archive"'])
+def test_refuses_a_config_that_only_single_steps_understand(dataset, setting):
+    with open(dataset / "config.sh", "a") as f:
+        f.write(setting + "\n")
+    with pytest.raises(SystemExit, match=setting.split("=")[0]):
+        sv.main()
+    assert not (dataset / "calls").exists()
+
+
 def test_archive_starts_first_and_on_a_full_disk(tmp_path):
     section(tmp_path, "A", "ingest")
     section(tmp_path, "B", *sv.ORDER[:-1])
