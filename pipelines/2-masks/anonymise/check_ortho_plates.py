@@ -2,8 +2,8 @@
 """Look for licence plates in a finished ground image. It can stop a publication, it cannot clear one.
 
 The detector is trained on photos. In the ground image a plate is stretched and turned, so many are missed (at two
-fenced car parks only some of the partly legible plates were found) and a drain can look like one. A person has to
-look at the image in any case.
+fenced car parks only some of the partly legible plates were found) and markings can look like one: on the one image tried it raised
+41 false alarms, mostly on zebra crossings, and missed the one real rest (R-292). A person has to look at the image in any case.
 
     pipelines/2-masks/anonymise/.venv/bin/python pipelines/2-masks/anonymise/check_ortho_plates.py GROUND.tif --out plates-check.json
 
