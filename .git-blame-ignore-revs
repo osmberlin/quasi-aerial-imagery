@@ -1,0 +1,5 @@
+# Commits that only reformat code. `git blame` skips them after:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# bun fmt sorts the names inside import { … }
+76bf85a7ff686aa39e692f625a08fbb9deef9a89
