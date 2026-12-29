@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { type Adjustment, type AdjustmentField, round6 } from '../geo/adjustment'
 import { useAdjustment, useAdjustmentActions } from '../state/adjustment-store'
 import { useMapToolActions, useMoveMode } from '../state/map-tool-store'
-import { buttonClass, Section, cn } from './ui'
+import { buttonClass, cn, Section } from './ui'
 
 type AdjustPanelProps = {
   sceneId: string

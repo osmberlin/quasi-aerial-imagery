@@ -8,7 +8,7 @@ import {
   placeCorners,
   stepAdjustment,
 } from './adjustment'
-import { localToLngLat, type LngLat } from './coordinates'
+import { type LngLat, localToLngLat } from './coordinates'
 
 const ORIGIN: LngLat = [13.4153, 52.4947]
 const EXTENT = { minX: -60, minY: -40, maxX: 60, maxY: 40 }

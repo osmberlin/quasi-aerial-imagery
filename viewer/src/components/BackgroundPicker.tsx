@@ -1,4 +1,4 @@
-import { BACKGROUNDS, type BackgroundId } from '../map/backgrounds'
+import { type BackgroundId, BACKGROUNDS } from '../map/backgrounds'
 import { useViewActions } from '../state/view-store'
 import { Section } from './ui'
 

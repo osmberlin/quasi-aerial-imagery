@@ -6,14 +6,14 @@ import {
   AttributionControl,
   Layer,
   Map,
-  Marker,
   type MapMouseEvent,
   MapProvider,
+  Marker,
   NavigationControl,
   ScaleControl,
   Source,
-  type ViewStateChangeEvent,
   useMap,
+  type ViewStateChangeEvent,
 } from 'react-map-gl/maplibre'
 import { adjustmentKey, type ResultLayer, type Scene } from '../data/manifest'
 import {

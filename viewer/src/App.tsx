@@ -21,8 +21,8 @@ import {
   useSelectionActions,
 } from './state/selection-store'
 import {
-  useCompareLayerId,
   useBackgroundId,
+  useCompareLayerId,
   useCompareOpacity,
   useLeftOpen,
   useOpacity,
