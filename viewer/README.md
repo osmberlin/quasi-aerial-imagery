@@ -19,11 +19,11 @@ Other scripts:
 | Script                            | What it does                                                                         |
 | --------------------------------- | ------------------------------------------------------------------------------------ |
 | `bun run build`                   | Production build into `dist/`. The build does not copy `public/`, so it has no data. |
-| `bun run type-check`              | `tsc` for the app and for the scripts.                                               |
-| `bun run lint`                    | oxlint with type-aware rules.                                                        |
-| `bun run format` / `format-check` | oxfmt, write or check.                                                               |
-| `bun run test`                    | Vitest unit tests (geometry, URL state).                                             |
-| `bun run check`                   | type-check, lint, format-check and tests in parallel.                                |
+| `bun run type-check`              | `bun check` for the app and for the scripts.                                         |
+| `bun run lint`                    | `bun lint` with type-aware rules, fixes what it can.                                   |
+| `bun run format` / `format-check` | `bun fmt`, write or check.                                                               |
+| `bun run test-run`                | Unit tests with `bun test` (geometry, URL state).                                    |
+| `bun run check`                   | type-check, lint, format and tests in parallel.                                       |
 
 ## Real data
 

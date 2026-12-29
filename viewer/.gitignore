@@ -3,3 +3,4 @@ dist/
 public/data
 .env.local
 .tsbuildinfo*
+*.tsbuildinfo

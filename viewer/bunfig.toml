@@ -1,15 +1,62 @@
-# Local/dev install policy for the viewer.
+# The viewer's config for Bun. The viewer is the only JavaScript package in the repository.
 
-# Supply-chain cooldown: only install versions published at least 5 days ago.
+# @see https://bun.com/docs/format
+[fmt]
+# A union type that does not fit behind the `=` gets one line per member. The default flavor puts all members
+# on the next line instead when they fit there.
+flavor = "oxfmt"
+printWidth = 100
+semi = false
+singleQuote = true
+sortPackageJson = true
+sortImports = { newlinesBetween = false }
+sortTailwindcss = { stylesheet = "src/index.css", functions = ["twMerge", "twJoin", "clsx"] }
+# Prose is written and wrapped by hand
+ignorePatterns = ["**/*.md"]
+
 [install]
+# 5 days
+# @see https://bun.com/docs/runtime/bunfig#install-minimumreleaseage
 minimumReleaseAge = 432000
 minimumReleaseAgeExcludes = [
+  "@types/bun",
+  "bun-types",
   "typescript",
   "@typescript/typescript-darwin-arm64",
   "@typescript/typescript-linux-x64",
 ]
-
-# Global virtual store (install once, link everywhere). Vite needs server.fs.allow for it, see vite.config.ts.
+# Vite needs server.fs.allow for the global store, see vite.config.ts.
+# Reinstall after changing these two: rm -rf node_modules && bun install
 # @see https://bun.com/docs/pm/global-store
 linker = "isolated"
 globalStore = true
+
+# Runs tools with a Node shebang (Vite) on Bun in every `bun run <script>`.
+# `bunx` ignores this setting and needs the flag: `bunx --bun vite`.
+[run]
+bun = true
+
+# `bun lint --doctor` shows which rules run.
+# @see https://bun.com/docs/lint
+[lint]
+typeAware = true
+
+# Bun's defaults leave out the React Compiler rules (`react-hooks/purity`, …), which are in this category
+[lint.categories]
+correctness = "warn"
+
+[lint.rules]
+"typescript/switch-exhaustiveness-check" = "error"
+"react/unsupported-syntax" = "error"
+# On in Bun's defaults, but not part of our rules
+"jsx-a11y/*" = "off"
+"typescript/no-unsafe-assignment" = "off"
+# Allow bare `_` (the default ignores `_foo` but not `_`)
+"no-unused-vars" = [
+  "warn",
+  { argsIgnorePattern = "^_", varsIgnorePattern = "^_", destructuredArrayIgnorePattern = "^_", caughtErrorsIgnorePattern = "^_" },
+]
+
+[[lint.overrides]]
+files = ["**/*.test.ts", "**/*.test.tsx"]
+rules = { "typescript/no-non-null-assertion" = "off", "react/rules-of-hooks" = "off" }

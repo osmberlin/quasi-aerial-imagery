@@ -9,12 +9,15 @@
     "build": "bun --bun vite build",
     "preview": "bun --bun vite preview",
     "sample-data": "bun scripts/make-sample-data.ts",
-    "type-check": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.scripts.json",
-    "lint": "oxlint --deny-warnings -c oxlint.config.mjs .",
-    "format": "oxfmt --write -c oxfmt.config.mjs .",
-    "format-check": "oxfmt --check -c oxfmt.config.mjs .",
-    "test": "vitest run --passWithNoTests",
-    "check": "bun run --parallel type-check lint format-check test"
+    "type-check": "bun check --no-script && bun check --no-script -p tsconfig.scripts.json",
+    "lint": "bun lint --no-script --fix --fix-dangerously --deny-warnings .",
+    "lint-check": "bun lint --no-script --deny-warnings .",
+    "format": "bun fmt .",
+    "format-check": "bun fmt --check .",
+    "test-run": "bun test --isolate",
+    "check": "bun run --parallel type-check lint format test-run",
+    "check-ci": "bun run --parallel type-check lint-check format-check test-run",
+    "check-pre-push": "bun run --parallel type-check lint format test-run"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.108.4",
@@ -30,19 +33,18 @@
   "devDependencies": {
     "@tailwindcss/forms": "^0.5.11",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/bun": "^1.4.5",
+    "@types/bun": "1.5.0",
     "@types/geojson": "^7946.0.16",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.0",
-    "bun-types": "^1.4.5",
+    "bun-types": "1.5.0",
     "oxc-transform-react": "^0.158.0",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "oxlint-tsgolint": "7.0.2009",
     "tailwindcss": "^4.3.5",
     "typescript": "^7",
-    "vite": "^8.4.0",
-    "vitest": "^5.1.2"
+    "vite": "^8.4.0"
+  },
+  "engines": {
+    "bun": ">=1.5.0"
   }
 }
