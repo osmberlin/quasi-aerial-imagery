@@ -16,6 +16,8 @@ same 360° photos, so a good method should reach about ±1 per side.
 - A commercially usable model does the same job about 12 to 20 times faster (R-313): RF-DETR-Seg, about 0.26 s per photo
   for both sides of the street. On 21 street sides with 3+ cars that were not used before, 90 % are within ±1.
 - What is left is mostly not a detection error: real parked cars on private ground, and cars in a side street.
+- The purpose is a help for the person who counts, not an automatic count (D-185). A first area with 239 footprints
+  above the quasi-aerial image is in the viewer (R-314).
 
 ## The benchmark
 
@@ -143,13 +145,33 @@ below the horizon. A car beside the camera then fits whole into one view. 69 edg
 - The human counts are not always right. On one street 6 left and 4 right were entered, the photos of the
   only visit show 12 cars on the left and none on the right. This inflates the errors of the 11 edges.
 
+## The view: one footprint per car (R-314)
+
+First area: 280 x 300 m in Lörrach, 401 photos of one Sunday morning, 239 cars.
+
+- **Fit.** A simple car body (lower box, narrower cabin) is laid on the ground. Position, direction, length and height are
+  searched so that its outline matches the masks of the nearest photos; parts hidden by other cars do not count. This
+  needs no contact points and gives the direction of perpendicular and slanted cars.
+- **Rows.** A second pass prefers the direction of the neighbours and avoids overlap. Without it several cars
+  of a dense row lay across its neighbour.
+- **Two detections in one photo are two cars**, however close their first fits are. Merging them lost real cars.
+- **Moving cars.** A car seen once each in consecutive photos, along the street and moving on with the camera, is taken
+  out. Tested on one car only.
+- **Colours.** Blue: seen in two or more photos with a good outline. Orange: please look. All wrong footprints found in
+  the check were orange.
+- **Independent sign of a good position:** the mosaic has gaps where cars stood, and the footprints cover them. It is not
+  a measurement. The mosaic is made of photos of several days, so a footprint can also lie on visible ground.
+- The viewer reads the layer from `scenes[].cars` (see the [viewer README](../../viewer/README.md)).
+
+Open: the scripts are still exploratory and not a pipeline step; the layer exists for one visit of one area.
+
 ## Plan with stop rules
 
 | Stage | Work | Stop or change if |
 |---|---|---|
 | 1. Instances only (**passed**, R-312) | about 40 training sides, one visit each, about 400 photos; do the masks separate the cars? | fewer than 95 % of the cars within 10 m found, or more than 5 % merged or split: try the second model, then the fallback |
 | 2. Follow and count (**passed**, R-313: 77 % of 35 sides, 90 % of the 21 new ones) | the training sides, against the count | under 70 % of the sides with 3+ cars within ±1 |
-| 3. Check, after the rule for private ground | unseen test edges, once, settings frozen | under 80 % |
+| 3. Check (optional since D-185) | unseen test edges, once, settings frozen | under 80 % |
 | 4. Pipeline | `labels` also writes instances, a new step `cars` after `align` writes one layer per visit | the time of `labels` more than doubles |
 
 In parallel, about 30 sides should be counted a second time by another person without seeing the first number, to know

@@ -59,6 +59,8 @@ const SceneSchema = z.object({
   notes: z.string().optional(),
   /** Points of interest from the exporter, e.g. where the owner measured with a tape. */
   markers: z.array(z.object({ position: PointSchema, label: z.string() })).optional(),
+  /** GeoJSON with one polygon per parked car (src/data/cars.ts), path relative to the data folder. */
+  cars: z.object({ file: z.string().min(1) }).optional(),
   /** Manual placement baked into the tiles by the exporter (docs/placements/<id>.json). */
   placement: z
     .object({ version: z.string(), date: z.string(), by: z.string(), reference: z.string() })

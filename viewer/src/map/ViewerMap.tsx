@@ -15,6 +15,7 @@ import {
   useMap,
   type ViewStateChangeEvent,
 } from 'react-map-gl/maplibre'
+import type { CarProperties } from '../data/cars'
 import { adjustmentKey, type ResultLayer, type Scene } from '../data/manifest'
 import {
   type Adjustment,
@@ -42,14 +43,16 @@ import {
 import { useIsMagnified, useMapLoaded, useMapViewActions } from '../state/map-view-store'
 import { useMeasurementActions, useMeasurements } from '../state/measurement-store'
 import { readUrlMap, writeUrlMap } from '../state/url-selection'
-import { useShowMarkers } from '../state/view-store'
+import { useShowCars, useShowMarkers } from '../state/view-store'
 import type { Background } from './backgrounds'
+import { CAR_FILL_ID, CAR_LAYER_IDS, CarLayer, CarPopup, type SelectedCar } from './CarLayer'
 
 const MAP_ID = 'mainMap'
 const MEASURE_SOURCE_ID = 'measure'
 const MEASURE_LINE_ID = 'measure-line'
 const MEASURE_POINTS_ID = 'measure-points'
-const MEASURE_LAYER_IDS = [MEASURE_LINE_ID, MEASURE_POINTS_ID]
+/** Bottom to top: cars above the images, a measurement above the cars. */
+const TOP_LAYER_IDS = [...CAR_LAYER_IDS, MEASURE_LINE_ID, MEASURE_POINTS_ID]
 
 export type ViewerMapProps = {
   scene: Scene
@@ -123,6 +126,8 @@ function MapCanvas({
   const measurements = useMeasurements(scene.id)
   const { addMeasurement } = useMeasurementActions()
   const showMarkers = useShowMarkers()
+  const showCars = useShowCars() && scene.cars !== undefined
+  const [selectedCar, setSelectedCar] = useState<SelectedCar | null>(null)
   const hideResults = useHideResults()
   const tools = useMapToolActions()
   const view = useMapViewActions()
@@ -157,6 +162,13 @@ function MapCanvas({
   function handleClick(event: MapMouseEvent) {
     if (moveMode) return
     const point = toLngLat(event)
+    const car = event.features?.[0]
+    // A click on a car shows its details, unless a measurement is in progress.
+    if (measureStart === null && car) {
+      setSelectedCar({ position: point, car: car.properties as CarProperties })
+      return
+    }
+    setSelectedCar(null)
     if (measureStart === null) {
       tools.setMeasureStart(point)
       return
@@ -189,6 +201,7 @@ function MapCanvas({
       onMouseUp={() => tools.setDragAnchor(null)}
       onMouseLeave={() => tools.setDragAnchor(null)}
       onClick={handleClick}
+      interactiveLayerIds={showCars && !hideResults ? [CAR_FILL_ID] : []}
     >
       {/* Switching the basemap replaces the whole style; keying on it re-adds our sources and layers. */}
       <Fragment key={background.id}>
@@ -212,6 +225,15 @@ function MapCanvas({
             adjustment={adjustment}
             opacity={opacity / 100}
             hidden={hideResults}
+          />
+        )}
+
+        {showCars && !hideResults && (
+          <CarLayer
+            key={scene.id}
+            scene={scene}
+            dataBaseUrl={dataBaseUrl}
+            adjustment={adjustment}
           />
         )}
 
@@ -239,7 +261,7 @@ function MapCanvas({
             'circle-stroke-width': 2,
           }}
         />
-        <KeepOnTop layerIds={MEASURE_LAYER_IDS} />
+        <KeepOnTop layerIds={TOP_LAYER_IDS} />
       </Fragment>
 
       {measurements.map((measurement) => (
@@ -256,6 +278,10 @@ function MapCanvas({
             <SceneMarkerSymbol label={marker.label} />
           </Marker>
         ))}
+
+      {showCars && selectedCar && (
+        <CarPopup selected={selectedCar} onClose={() => setSelectedCar(null)} />
+      )}
 
       <ScaleControl position="bottom-left" unit="metric" />
       <NavigationControl position="bottom-right" showCompass={false} />

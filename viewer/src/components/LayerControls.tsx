@@ -1,6 +1,13 @@
 import type { ResultLayer, Scene } from '../data/manifest'
+import { CAR_COLOR, CAR_UNCERTAIN_COLOR } from '../map/CarLayer'
 import { useSelectionActions } from '../state/selection-store'
-import { useCompareOpacity, useOpacity, useShowMarkers, useViewActions } from '../state/view-store'
+import {
+  useCompareOpacity,
+  useOpacity,
+  useShowCars,
+  useShowMarkers,
+  useViewActions,
+} from '../state/view-store'
 import { buttonClass, Section } from './ui'
 
 type LayerControlsProps = {
@@ -14,7 +21,9 @@ export function LayerControls({ scene, activeLayer, compareLayer }: LayerControl
   const opacity = useOpacity()
   const compareOpacity = useCompareOpacity()
   const showMarkers = useShowMarkers()
-  const { setOpacity, setCompareLayer, setCompareOpacity, setShowMarkers } = useViewActions()
+  const showCars = useShowCars()
+  const { setOpacity, setCompareLayer, setCompareOpacity, setShowMarkers, setShowCars } =
+    useViewActions()
   const otherLayers = scene.layers.filter((layer) => layer.id !== activeLayer?.id)
 
   return (
@@ -81,6 +90,23 @@ export function LayerControls({ scene, activeLayer, compareLayer }: LayerControl
         </label>
       )}
 
+      {scene.cars && (
+        <div className="flex flex-col gap-1 text-sm">
+          <label className="flex items-center gap-2">
+            <input
+              type="checkbox"
+              checked={showCars}
+              onChange={(event) => setShowCars(event.currentTarget.checked)}
+            />
+            Geparkte Autos anzeigen
+          </label>
+          <ul className="flex gap-4 pl-6">
+            <CarLegendItem color={CAR_COLOR} label="erkannt" />
+            <CarLegendItem color={CAR_UNCERTAIN_COLOR} label="unsicher" />
+          </ul>
+        </div>
+      )}
+
       {compareLayer && (
         <label className="flex flex-col gap-1 text-sm">
           <span className="flex justify-between">
@@ -98,5 +124,17 @@ export function LayerControls({ scene, activeLayer, compareLayer }: LayerControl
         </label>
       )}
     </Section>
+  )
+}
+
+function CarLegendItem({ color, label }: { color: string; label: string }) {
+  return (
+    <li className="flex items-center gap-1.5">
+      <span
+        className="h-3 w-5 border-2"
+        style={{ borderColor: color, backgroundColor: `${color}59` }}
+      />
+      {label}
+    </li>
   )
 }

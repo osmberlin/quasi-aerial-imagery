@@ -12,6 +12,8 @@ interface ViewStore {
   compareOpacity: number
   /** Scene markers (measuring spots) on the map. */
   showMarkers: boolean
+  /** Footprints of the parked cars on the map. */
+  showCars: boolean
   leftOpen: boolean
   rightOpen: boolean
   actions: {
@@ -20,6 +22,7 @@ interface ViewStore {
     setCompareLayer: (layerId: string | null) => void
     setCompareOpacity: (opacity: number) => void
     setShowMarkers: (show: boolean) => void
+    setShowCars: (show: boolean) => void
     toggleLeft: () => void
     toggleRight: () => void
   }
@@ -33,6 +36,7 @@ const useViewStore = create<ViewStore>()(
       compareLayerId: null,
       compareOpacity: 50,
       showMarkers: true,
+      showCars: true,
       leftOpen: true,
       rightOpen: true,
       actions: {
@@ -41,6 +45,7 @@ const useViewStore = create<ViewStore>()(
         setCompareLayer: (compareLayerId) => set({ compareLayerId }),
         setCompareOpacity: (compareOpacity) => set({ compareOpacity }),
         setShowMarkers: (showMarkers) => set({ showMarkers }),
+        setShowCars: (showCars) => set({ showCars }),
         toggleLeft: () => set((state) => ({ leftOpen: !state.leftOpen })),
         toggleRight: () => set((state) => ({ rightOpen: !state.rightOpen })),
       },
@@ -62,6 +67,8 @@ export const useCompareLayerId = () => useViewStore((state) => state.compareLaye
 export const useCompareOpacity = () => useViewStore((state) => state.compareOpacity)
 
 export const useShowMarkers = () => useViewStore((state) => state.showMarkers)
+
+export const useShowCars = () => useViewStore((state) => state.showCars)
 
 export const useLeftOpen = () => useViewStore((state) => state.leftOpen)
 
