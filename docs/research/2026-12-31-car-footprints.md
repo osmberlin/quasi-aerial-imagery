@@ -107,3 +107,39 @@ Next step:
   without the split rule.
 - **Integration.** Then decide whether `align` writes `cars_v2.geojson` next to `cars.geojson`, and whether a parking-row
   layer follows.
+
+## Check against the Lörrach parking count (R-310)
+
+Colleagues counted the parked vehicles per street edge in Lörrach. They counted left and right, by vehicle class, in
+up to five periods, between October and December 2026. The count database (project `loerrach`) was read without
+writing to it. 694 of its 716 edges were rebuilt from their OSM node ids (`pipelines/evaluate/count_edges.py`), using
+the shortest path over the highways of a local OSM extract. `pipelines/evaluate/compare_counts.py` compares, per edge,
+the cars of a layer within 8 m of the edge with the mean count over the periods (cars, vans, lorries and buses; no
+motorcycles). It only uses edges that the photos cover to at least 80 % (545 edges, 59.5 km). Counts and photos are
+from different days, so this compares orders of magnitude per street, not single cars.
+
+| Layer | Cars within 8 m (counted 2,535) | Correlation per edge | Mean abs. error per edge |
+|---|---|---|---|
+| Today, `cars.geojson` (blobs, 80 %) | 1,935 | 0.74 | 2.5 |
+| Raster, split, 80 % | 1,898 | 0.74 | 2.5 |
+| **Raster, split, 50 %** | **2,658** | **0.77** | **2.4** |
+| Photos, contact points | 4,848 | 0.71 | 5.4 |
+
+The raster variant with a 50 % share comes closest. The contact points count twice as many cars as were counted. They
+also count cars on private ground, see cars from two passes in two places, and their rows are cut wrongly. The model is
+not the cause: in a checked photo the Vistas labels outline every parked car, including those at an angle. The loss
+happens in the step from labels to positions.
+
+Only parked cars are wanted. The prototype drops clusters whose per-photo centre moves faster than 1 m/s with time, but
+moving cars rarely form a cluster at all: 18 were dropped in S001. In the raster, a moving car hardly gets a vote
+share of 50 %, because each photo sees it in another place.
+
+**Updated recommendation (D-182).** Follow the raster variant with a 50 % share, which replaces the recommendation
+above. Next:
+
+- write `cars_v2.geojson` next to `cars.geojson` in `align`;
+- compare per side, which needs the edge direction of the count app;
+- look at the edges with the largest errors (`compare_cars_raster_s50.json`).
+
+The Obernai problem, cars beyond the rendered strip, stays open: it needs either a wider strip or the photo route
+with a better way to tell instances apart.
