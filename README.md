@@ -10,10 +10,11 @@ it: **[blog post on osm-verkehrswende.org](https://www.osm-verkehrswende.org/qua
 
 ## Results
 
-| Capture | What | On OpenAerialMap | In an editor |
+| Capture | What | Image | In an editor |
 |---|---|---|---|
-| Obernai (Alsace), bike path north of the bridge, 2026-10-23 | 143 frames from the helmet at 1.90 m, about 80 x 146 m at about 2 cm | [item ef24d727](https://api.imagery.hotosm.org/browser/stac/collections/openaerialmap/items/ef24d727-3830-43be-8e87-ebe887d60e93?.language=de&.asset=asset-original) | [MAID](https://osm-editor-kit.github.io/maid/maid/?lens=none&photo_type=flat,panoramic&bg=oam:ef24d727-3830-43be-8e87-ebe887d60e93&overlays=none&map=19.87/48.459805/7.491292) |
-| Mont Sainte-Odile (Alsace), walk on the convent terraces, 2026-10-24 | 591 frames from a selfie stick at 2.01 m, slopes and stairs, 3 cm | [item 1e7cb303](https://api.imagery.hotosm.org/browser/stac/collections/openaerialmap/items/1e7cb303-0c37-4904-81bf-374640b500af?.language=de) | [MAID](https://osm-editor-kit.github.io/maid/maid/?lens=none&photo_type=flat,panoramic&bg=oam:1e7cb303-0c37-4904-81bf-374640b500af&overlays=none&map=19/48.43799/7.40507) |
+| Obernai (Alsace), bike path north of the bridge, 2026-10-23 | 143 frames from the helmet at 1.90 m, about 80 x 146 m at about 2 cm | OpenAerialMap [item ef24d727](https://api.imagery.hotosm.org/browser/stac/collections/openaerialmap/items/ef24d727-3830-43be-8e87-ebe887d60e93?.language=de&.asset=asset-original) | [MAID](https://osm-editor-kit.github.io/maid/maid/?lens=none&photo_type=flat,panoramic&bg=oam:ef24d727-3830-43be-8e87-ebe887d60e93&overlays=none&map=19.87/48.459805/7.491292) |
+| Mont Sainte-Odile (Alsace), walk on the convent terraces, 2026-10-24 | 591 frames from a selfie stick at 2.01 m, slopes and stairs, 3 cm | OpenAerialMap [item 1e7cb303](https://api.imagery.hotosm.org/browser/stac/collections/openaerialmap/items/1e7cb303-0c37-4904-81bf-374640b500af?.language=de) | [MAID](https://osm-editor-kit.github.io/maid/maid/?lens=none&photo_type=flat,panoramic&bg=oam:1e7cb303-0c37-4904-81bf-374640b500af&overlays=none&map=19/48.43799/7.40507) |
+| Lörrach (Baden-Württemberg), streets of the town by bike, 2026-09 | about 22,000 photos from the helmet in 35 sections, 5 cm, aligned to the official orthophoto; number plates blurred (D-179) | PMTiles: [plain](https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm.pmtiles) ([view](https://pmtiles.io/#url=https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm.pmtiles&map=19.09/47.6265493/7.6788426)), [with signs](https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-signs.pmtiles) ([view](https://pmtiles.io/#url=https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-signs.pmtiles&map=19.09/47.6265493/7.6788426)) | [MAID Parking](https://osm-editor-kit.github.io/maid/maid-parking/?map=20.19/47.626594/7.678790&bg=custom:https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-signs.pmtiles&lens=none&overlays=none) |
 
 Earlier tests in Berlin with photo series worked only so-so; video is the better capture.
 
@@ -31,7 +32,14 @@ level, a metre or a few, not survey grade. Details: [docs/learnings.md#accuracy]
 4. **Project, align and blend:** every ground cell takes its pixel from the full-resolution frames,
    assuming flat ground one camera height below the camera; frames are aligned to each other and
    blended with soft seams; cars and people are left out.
-5. **Export** a Cloud Optimized GeoTIFF for [HOT OpenAerialMap](https://imagery.hotosm.org/).
+5. **Blur number plates** in the finished image: around every car left out and wherever the plate
+   detector finds one (D-179). Automatic only; it can miss some.
+6. **Export** a Cloud Optimized GeoTIFF for [HOT OpenAerialMap](https://imagery.hotosm.org/), and raster
+   [PMTiles](https://docs.protomaps.com/pmtiles/) (WebP tiles in one file). PMTiles need no tile server:
+   any web space that answers HTTP range requests will do, a plain FTP host or S3.
+   [tools/upload_pmtiles.ts](tools/upload_pmtiles.ts) uploads them over FTPS. An editor such as MAID
+   then shows them as background imagery through a link (`bg=custom:<url of the .pmtiles>`).
+   In JOSM the [PMTiles imagery plugin](josm-plugin/) does the same.
 
 OpenDroneMap, which earlier attempts used, did not work for 360° street-level images; this and other
 dead ends are in [docs/failed-explorations.md](docs/failed-explorations.md).
