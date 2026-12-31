@@ -11,8 +11,8 @@ same 360° photos, so a good method should reach about ±1 per side.
   on the ground and guess afterwards how many cars that is.
 - Recommended (D-183): separate the cars **in each photo** (instances), follow them through the photos of **one visit**
   along the street, and fit the rectangle last. The count comes from following, the area from the fit.
-- Everything depends on one untested point: does an instance model separate touching cars in our photos? Test that
-  first, before writing any geometry.
+- The deciding test passed (R-312): in the 24 densest photos the instance model found 116 of 117 cars, one pair was
+  merged. Next is a proper matching along the street, checked on sides that were not used so far.
 
 ## The benchmark
 
@@ -93,11 +93,30 @@ parked cars, 94 % of the perpendicular ones
 **Cost:** the present labels take about 1.5 s per photo, 17 hours for 39,600 photos. If one inference gives both
 results, the extra cost is small. The photos lie on the slow external disk and must be brought back in batches.
 
+## Stage 1: do the masks separate the cars? (R-312)
+
+Yes. Eleven sides, 392 photos, from narrow streets with parallel parking to rows of perpendicular cars.
+
+- One query of the model often covers two similar cars that do not touch, and two queries can share a car. The usual
+  panoptic post-processing then drops cars that are clearly visible. Keep all vehicle queries, cut them into pieces that
+  do not touch, and remove duplicates.
+- Parked cars in narrow streets stand 1 to 1.5 m beside the camera. The view must look down far enough, and at 110° it
+  never shows such a car whole. A wider cylindrical view of the side would.
+- Match intervals along the street, not centres: many cars are only seen in parts.
+- The own helmet is found as a car; the rig masks solve that.
+- A first simple count is within ±1 on 5 of 11 sides. It was tuned on these sides, and in the sum it is no better than
+  the contact points on them (20 and 19 % error). It is no validation. The errors come from the matching and from cars
+  on private ground or on a parallel road.
+- Cost: 1.5 to 2.8 s per view, two views per photo: 33 to 62 hours for 39,600 photos on top of the present labels. One
+  model has to serve both, or a faster one is needed.
+- Licence: the tested weights are non-commercial. RF-DETR-Seg is Apache 2.0 in all sizes and is the candidate for
+  commercial use; untested here.
+
 ## Plan with stop rules
 
 | Stage | Work | Stop or change if |
 |---|---|---|
-| 1. Instances only | about 40 training sides, one visit each, about 400 photos; do the masks separate the cars? | fewer than 95 % of the cars within 10 m found, or more than 5 % merged or split: try the second model, then the fallback |
+| 1. Instances only (**passed**, R-312) | about 40 training sides, one visit each, about 400 photos; do the masks separate the cars? | fewer than 95 % of the cars within 10 m found, or more than 5 % merged or split: try the second model, then the fallback |
 | 2. Follow and count | the same sides, against the count | under 70 % of the sides with 3+ cars within ±1 |
 | 3. Check | unseen test edges, once, settings frozen | under 80 % |
 | 4. Pipeline | `labels` also writes instances, a new step `cars` after `align` writes one layer per visit | the time of `labels` more than doubles |
