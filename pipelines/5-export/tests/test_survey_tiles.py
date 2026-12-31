@@ -116,3 +116,35 @@ def test_a_small_survey(tmp_path, monkeypatch):
     assert set(plain) <= set(signs) and plain != signs
     im = np.asarray(Image.open(io.BytesIO(plain[max(plain)])))
     assert im.shape == (512, 512, 4)
+
+
+@pytest.mark.skipif(not shutil.which("gdal_translate"), reason="needs GDAL")
+def test_cars_on_a_finished_image(tmp_path, monkeypatch):
+    image = tmp_path / "town.tif"
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True), rasterio.open(
+            image, "w", driver="GTiff", width=400, height=400, count=3, dtype="uint8", crs="EPSG:25832",
+            transform=rasterio.Affine(0.05, 0, 402000, 0, -0.05, 5276000)) as d:
+        d.write(np.full((3, 400, 400), 120, np.uint8))
+        d.write_mask(np.full((400, 400), 255, np.uint8))
+
+    def ring(x, y):
+        corners = [(x, y), (x + 4, y), (x + 4, y + 2), (x, y + 2), (x, y)]
+        return [list(p) for p in zip(*rasterio.warp.transform("EPSG:25832", "EPSG:4326", *zip(*corners)))]
+    cars = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring(x, 5275990)]}, "properties": {"certain": sure}}
+            for x, sure in ((402003, True), (402012, False), (402030, True))]  # the last one stands beside the image
+    visit = {"type": "Feature", "geometry": {"type": "Point", "coordinates": ring(402010, 5275984)[0]}, "properties": {"visit": "So 27.09. 9:10"}}
+    (tmp_path / "c.geojson").write_text(json.dumps({"features": [*cars, visit]}))
+    monkeypatch.setattr(sys, "argv", ["x", "--mosaics", str(image), "--finished", "--cars", str(tmp_path / "c.geojson"), "--out", str(tmp_path / "o/town"), "--jobs", "1"])
+    assert st.main() == 0
+    assert [p.name for p in (tmp_path / "o").iterdir()] == ["town-cars.pmtiles"]  # the image itself is not written again
+    tiles = tiles_of(tmp_path / "o/town-cars.pmtiles")
+
+    def colour(x, y, z=20):
+        mx, my = (v[0] for v in rasterio.warp.transform("EPSG:25832", "EPSG:3857", [x], [y]))
+        px, py = ((mx + st.HALF) / (2 * st.HALF) * 2 ** z, (st.HALF - my) / (2 * st.HALF) * 2 ** z)
+        im = np.asarray(Image.open(io.BytesIO(tiles[st.tile_id(z, int(px), int(py))])).convert("RGBA")).astype(int)
+        return im[int(py % 1 * 512), int(px % 1 * 512)]
+    blue, orange, beside, ground = colour(402005, 5275991), colour(402014, 5275991), colour(402032, 5275991), colour(402009, 5275997)
+    assert blue[2] > blue[0] + 40 and orange[0] > orange[2] + 40 and abs(ground[0] - ground[2]) < 10
+    assert beside[2] > beside[0] + 40 and 0 < beside[3] < 200  # see-through where there is no image
+    assert min(colour(402010, 5275984.35)[:3]) > 200  # the label

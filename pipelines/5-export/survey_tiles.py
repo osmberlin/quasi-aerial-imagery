@@ -9,6 +9,9 @@ in which every sign is drawn as its pictogram with its code beside the street, w
 to a dot at its position; signs less than 0.5 m apart share one panel. Red: relevant for parking, else blue. Doubtful signs
 have an orange frame, a code without a picture gets the one of its first variant (350-10 for 350), else it is written out. In the PMTiles the pictograms keep their size on the
 screen (from --sign-zoom on, placed anew per level; dots below it), in the GeoTIFF they are about 2 m large.
+With --cars also <out>-cars.pmtiles: one outline per parked car (blue, orange when uncertain) and beside the street the time
+of the visit it was seen in. With --finished the only mosaic is a finished image: it is used as it is and only the versions
+with drawings are written.
 Later mosaics lie on top of earlier ones where they overlap; there is no blending between sections.
 Needs gdalbuildvrt, gdal_translate and, for signs, resvg. Nothing is masked here: number plates stay as they are.
 """
@@ -258,13 +261,68 @@ def draw_signs(im: Image.Image, items, icons) -> None:
             draw.text((x0 + hw, top + ICON + TEXT // 2), text if len(text) < 9 else text[:8] + "…", fill="#d00000" if parking else "#1d4ed8", anchor="mm", font=font)
 
 
+# --- parked cars ---
+
+CAR, CAR_UNCERTAIN = (29, 78, 216), (234, 88, 12)
+VISIT_ZOOM = 18  # the time of the visit is written from this zoom level on
+
+
+def load_cars(path: Path):
+    """Outlines [(corners, certain)] and visits [(x, y, text)] in EPSG:3857, and a box (left, bottom, right, top) for each."""
+    cars, visits = [], []
+    for f in json.loads(path.read_text())["features"]:
+        g, p = f["geometry"], f["properties"]
+        ring = g["coordinates"][0][:-1] if g["type"] == "Polygon" else [g["coordinates"]]
+        x, y = transform("EPSG:4326", "EPSG:3857", *zip(*(c[:2] for c in ring)))
+        if g["type"] == "Polygon":
+            cars.append((np.column_stack([x, y]), bool(p["certain"])))
+        else:
+            visits.append((x[0], y[0], p["visit"]))
+    return (cars, np.array([[*c.min(0), *c.max(0)] for c, _ in cars]).reshape(-1, 4),
+            visits, np.array([[x, y, x, y] for x, y, _ in visits]).reshape(-1, 4))
+
+
+def draw_cars(rgba, z, x, y) -> Image.Image | None:
+    """The tile with its cars, drawn at twice the size for smooth lines; None when none reaches into it."""
+    cars, car_boxes, visits, visit_boxes = G["cars"]
+    w, s, e, n = tile_box(z, x, y)
+    res = 2 * HALF / TILE / 2 ** z
+
+    def near(b, margin):
+        m = margin * res
+        return np.flatnonzero((b[:, 0] < e + m) & (b[:, 2] > w - m) & (b[:, 1] < n + m) & (b[:, 3] > s - m))
+
+    here, texts = near(car_boxes, 4), near(visit_boxes, 80) if z >= VISIT_ZOOM else []
+    if not len(here) and not len(texts):
+        return None
+    im = Image.fromarray(rgba if rgba is not None else np.zeros((TILE, TILE, 4), np.uint8))
+    # the text lies below the cars, so that it hides none
+    draw, font = ImageDraw.Draw(im), ImageFont.load_default(12)
+    for i in texts:
+        a, b, text = visits[i]
+        px, py = (a - w) / res, (n - b) / res
+        half = draw.textlength(text, font=font) / 2 + 5
+        draw.rounded_rectangle((px - half, py - 9, px + half, py + 9), 4, fill="white", outline="#666666")
+        draw.text((px, py), text, fill="#222222", anchor="mm", font=font)
+    over = Image.new("RGBA", (2 * TILE, 2 * TILE), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(over)
+    line = 5 if z >= 19 else 3 if z >= 17 else 1
+    for i in here:
+        corners, certain = cars[i]
+        px = [((a - w) / res * 2, (n - b) / res * 2) for a, b in corners]
+        colour = CAR if certain else CAR_UNCERTAIN
+        draw.polygon(px, fill=(*colour, 90))
+        draw.line([*px, px[0], px[1]], fill=(*colour, 255), width=line, joint="curve")
+    return Image.alpha_composite(im, over.resize((TILE, TILE), Image.LANCZOS))
+
+
 # --- tiles ---
 
 G: dict = {}
 
 
-def init(tif, boxes, signs, icons, zmax, sign_zoom, quality, tmp):
-    G.update(boxes=np.array(boxes), signs=signs, icons=icons, zmax=zmax, sign_zoom=sign_zoom, quality=quality, tmp=tmp)
+def init(tif, boxes, signs, icons, zmax, sign_zoom, quality, tmp, cars=None):
+    G.update(boxes=np.array(boxes), signs=signs, cars=cars, icons=icons, zmax=zmax, sign_zoom=sign_zoom, quality=quality, tmp=tmp)
     G["src"] = rasterio.open(tif)
     res = 2 * HALF / TILE / 2 ** zmax
     G["vrt"] = WarpedVRT(G["src"], crs="EPSG:3857", resampling=Resampling.bilinear, add_alpha=True,
@@ -337,6 +395,12 @@ def emit(z, x, y, rgba, put) -> None:
             put("signs", (z, x, y), encode(im))
         elif rgba is not None:
             put("signs", (z, x, y), None)  # same bytes as the plain tile
+    if G["cars"]:
+        im = draw_cars(rgba, z, x, y)
+        if im is not None:
+            put("cars", (z, x, y), encode(im))
+        elif rgba is not None:
+            put("cars", (z, x, y), None)
 
 
 def build(z, x, y, put) -> np.ndarray | None:
@@ -355,7 +419,7 @@ class Store:
     """Tiles of one process: one file, and where each tile lies in it."""
 
     def __init__(self, path):
-        self.path, self.f, self.index = str(path), open(path, "wb"), {"plain": {}, "signs": {}}
+        self.path, self.f, self.index = str(path), open(path, "wb"), {"plain": {}, "signs": {}, "cars": {}}
 
     def __call__(self, kind, tile, data):
         if data is None:
@@ -424,6 +488,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True, help="path without extension")
     ap.add_argument("--signs", type=Path)
     ap.add_argument("--icons", type=Path, nargs="*", default=[], help="folders with <code>.svg or DE_<code>.svg")
+    ap.add_argument("--cars", type=Path, help="GeoJSON in WGS84: polygons with `certain`, points with `visit` (text)")
+    ap.add_argument("--finished", action="store_true", help="the only mosaic is a finished image: do not write it again")
     ap.add_argument("--sign-zoom", type=int, default=18, help="pictograms from this zoom level on, dots for three levels below it")
     ap.add_argument("--minzoom", type=int, default=10)
     ap.add_argument("--maxzoom", type=int, help="default: the level nearest to the pixel size")
@@ -431,12 +497,15 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--attribution", default="")
     args = ap.parse_args()
+    if args.finished and len(args.mosaics) != 1:
+        ap.error("--finished takes exactly one mosaic")
     args.out.parent.mkdir(parents=True, exist_ok=True)
 
     with tempfile.TemporaryDirectory(dir=args.out.parent, prefix=".tiles-") as tmp:
         tmp = Path(tmp)
-        plain = args.out.parent / f"{args.out.name}.tif"
-        cog(args.mosaics, plain, tmp, args.quality, args.jobs)
+        plain = args.mosaics[0] if args.finished else args.out.parent / f"{args.out.name}.tif"
+        if not args.finished:
+            cog(args.mosaics, plain, tmp, args.quality, args.jobs)
         boxes = []
         for m in args.mosaics:
             with rasterio.open(m) as src:
@@ -460,7 +529,10 @@ def main() -> int:
                 boxes += [tuple(b) for b in signs[z][1]]
                 print(f"zoom {z}: {len(placed)} panels or dots", flush=True)
 
-        settings = (plain, boxes, signs, icons, zmax, args.sign_zoom, args.quality, tmp)
+        cars = load_cars(args.cars) if args.cars else None
+        if cars:
+            boxes += [tuple(b) for b in cars[1]]
+        settings = (plain, boxes, signs, icons, zmax, args.sign_zoom, args.quality, tmp, cars)
         init(*settings)
         zsplit = min(zmax, max(args.minzoom, 16))
         n = 2 ** zsplit
@@ -469,7 +541,7 @@ def main() -> int:
             for x in range(int((w + HALF) / (2 * HALF) * n), int((e + HALF) / (2 * HALF) * n) + 1):
                 for y in range(int((HALF - t) / (2 * HALF) * n), int((HALF - s) / (2 * HALF) * n) + 1):
                     todo.add((zsplit, x, y))
-        index = {"plain": {}, "signs": {}}
+        index = {"plain": {}, "signs": {}, "cars": {}}
         level = {}
         with ProcessPoolExecutor(args.jobs, initializer=init, initargs=settings) as pool:
             for i, (t, rgba, part) in enumerate(pool.map(subtree, sorted(todo))):
@@ -499,8 +571,8 @@ def main() -> int:
 
         b = np.array(boxes)
         bounds = transform_bounds("EPSG:3857", "EPSG:4326", b[:, 0].min(), b[:, 1].min(), b[:, 2].max(), b[:, 3].max())
-        for kind, suffix in (("plain", ""), ("signs", "-signs")):
-            if index[kind]:
+        for kind, suffix in (("plain", ""), ("signs", "-signs"), ("cars", "-cars")):
+            if index[kind] and not (args.finished and kind == "plain"):
                 path = args.out.parent / f"{args.out.name}{suffix}.pmtiles"
                 write_pmtiles(path, index[kind], read, bounds, args.minzoom, zmax,
                               {"name": path.stem, "type": "overlay", "format": "webp", "attribution": args.attribution})
