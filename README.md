@@ -50,6 +50,7 @@ and what to do when it goes wrong. Setup and the step folders: [pipelines/README
 | [pipelines/signs/](pipelines/signs/) | a point layer of German traffic signs from the same photos |
 | [third-party/](third-party/) | script that fetches foreign software and model weights |
 | [viewer/](viewer/) | local MapLibre app to look at results, fade them over a background map and measure |
+| [tools/upload_pmtiles.ts](tools/upload_pmtiles.ts) | uploads raster PMTiles to a plain (old-style) FTP web space, so an editor such as Finch can show them as background imagery via a URL template; settings in `.env` |
 | [docs/recipe.md](docs/recipe.md) | how to capture and process |
 | [docs/learnings.md](docs/learnings.md) | what we know today and why the settings are what they are |
 | [docs/failed-explorations.md](docs/failed-explorations.md) | dead ends worth knowing |
