@@ -13,6 +13,7 @@ import org.openstreetmap.josm.data.cache.BufferedImageCacheEntry;
 import org.openstreetmap.josm.data.cache.CacheEntryAttributes;
 import org.openstreetmap.josm.data.imagery.TMSCachedTileLoaderJob;
 import org.openstreetmap.josm.data.imagery.TileJobOptions;
+import org.openstreetmap.josm.plugins.pmtilesimagery.archive.ArchiveChangedException;
 import org.openstreetmap.josm.plugins.pmtilesimagery.archive.HttpStatusException;
 import org.openstreetmap.josm.plugins.pmtilesimagery.archive.PmtilesArchive;
 import org.openstreetmap.josm.tools.Logging;
@@ -21,6 +22,8 @@ import org.openstreetmap.josm.tools.Logging;
 class PmtilesTileJob extends TMSCachedTileLoaderJob {
     /** What JOSM itself sets for a failed connection: not tried again on its own */
     private static final int NO_CONNECTION = 599;
+    /** Newer versions of JOSM try again after some seconds: the file is being replaced right now */
+    private static final int UNAVAILABLE = 503;
     /**
      * Shown where the archive has no tile. An archive leaves out empty tiles, so this is no error, and JOSM must not
      * fill the hole with an enlarged tile of a lower zoom.
@@ -79,7 +82,8 @@ class PmtilesTileJob extends TMSCachedTileLoaderJob {
             attributes.setError(e);
             attributes.setException(e);
             attributes.setErrorMessage(e.getMessage());
-            attributes.setResponseCode(e instanceof HttpStatusException status ? status.getStatus() : NO_CONNECTION);
+            attributes.setResponseCode(e instanceof HttpStatusException status ? status.getStatus()
+                    : e instanceof ArchiveChangedException ? UNAVAILABLE : NO_CONNECTION);
             return false;
         }
     }

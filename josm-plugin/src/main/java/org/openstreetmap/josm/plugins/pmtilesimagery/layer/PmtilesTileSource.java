@@ -19,12 +19,12 @@ class PmtilesTileSource extends TMSTileSource {
 
     @Override
     public int getMinZoom() {
-        return info.getArchive().getHeader().minZoom();
+        return info.getMinZoom();
     }
 
     @Override
     public int getMaxZoom() {
-        return info.getArchive().getHeader().maxZoom();
+        return info.getMaxZoom();
     }
 
     /** Null for a local file: for a file address JOSM would put its own loader for folders of tiles in place of ours */

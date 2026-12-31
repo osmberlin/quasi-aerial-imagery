@@ -38,6 +38,8 @@ public final class PmtilesLayer extends AbstractCachedTileSourceLayer<PmtilesTil
 
     private void archiveChanged(boolean fits) {
         archiveInfo.takeZoomsAndArea();
+        // a zoom the new file does not have would stay when the automatic zoom is off
+        setZoomLevel(Math.max(archiveInfo.getMinZoom(), Math.min(archiveInfo.getMaxZoom(), getZoomLevel())));
         if (tileCache != null) {
             tileCache.clear();
             invalidate();

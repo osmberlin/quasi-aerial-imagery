@@ -7,6 +7,7 @@ import java.awt.Dimension;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.StringReader;
+import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.file.Files;
@@ -39,6 +40,7 @@ import jakarta.json.JsonString;
 /** An open archive of images, described the way JOSM describes imagery. */
 public final class ArchiveInfo extends ImageryInfo {
     private static final int DEFAULT_TILE_SIZE = 256;
+    private static final Pattern HOST = Pattern.compile("(?i)(https?://)([^/:?#@]+)(.*)");
     private static final Pattern LINK = Pattern.compile("href=[\"'](https?://[^\"']+)[\"']");
 
     private final PmtilesArchive archive;
@@ -77,8 +79,19 @@ public final class ArchiveInfo extends ImageryInfo {
 
     /** Whether a file that replaced the first one can go on in the same layer. Reads a tile. */
     boolean stillFits() {
+        if (!archive.getHeader().tileType().isImage()) {
+            return false;
+        }
+        final byte[] tile;
         try {
-            return archive.getHeader().tileType().isImage() && tileSize(archive) == getTileSize();
+            tile = archive.readFirstTile();
+        } catch (IOException e) {
+            // that says nothing about the kind of file
+            Logging.warn(e);
+            return true;
+        }
+        try {
+            return tileSize(archive, tile) == getTileSize();
         } catch (IOException e) {
             Logging.warn(e);
             return false;
@@ -113,7 +126,7 @@ public final class ArchiveInfo extends ImageryInfo {
             throw new PmtilesException(tr("This PMTiles file has no images: its tiles are of the type {0}. "
                     + "Vector tiles are shown by the plugin \"pmtiles\".", header.tileType().getLabel()));
         }
-        return new ArchiveInfo(address, archive, tileSize(archive));
+        return new ArchiveInfo(address, archive, tileSize(archive, archive.readFirstTile()));
     }
 
     /**
@@ -133,11 +146,11 @@ public final class ArchiveInfo extends ImageryInfo {
         }
         try {
             if (value.matches("(?i)(https?|file):.*")) {
-                final URI uri = URI.create(new URI(value.replace(" ", "%20")).toASCIIString());
+                final URI uri = URI.create(new URI(asciiHost(value).replace(" ", "%20")).toASCIIString());
                 if (isFile(uri)) {
                     return Path.of(uri).toUri();
                 }
-                if (uri.getHost() != null) {
+                if (uri.getRawAuthority() != null) {
                     return uri;
                 }
             } else if (!value.isEmpty() && Files.exists(Path.of(value))) {
@@ -149,13 +162,19 @@ public final class ArchiveInfo extends ImageryInfo {
         throw new PmtilesException(tr("\"{0}\" is neither a web address nor a file.", text));
     }
 
+    /** Umlauts in the name of a server are written in another way than those in a path */
+    private static String asciiHost(String address) {
+        final Matcher matcher = HOST.matcher(address);
+        return matcher.matches() ? matcher.group(1) + IDN.toASCII(matcher.group(2)) + matcher.group(3) : address;
+    }
+
     private static boolean isFile(URI address) {
         return "file".equalsIgnoreCase(address.getScheme());
     }
 
     /** The header does not say how large the tiles are, so one is looked at. That also shows whether Java can read them. */
-    private static int tileSize(PmtilesArchive archive) throws IOException {
-        final Dimension size = imageSize(archive.readFirstTile());
+    private static int tileSize(PmtilesArchive archive, byte[] tile) throws IOException {
+        final Dimension size = imageSize(tile);
         if (size == null) {
             throw new PmtilesException(tr("The images in this PMTiles file ({0}) cannot be read.",
                     archive.getHeader().tileType().getLabel()));

@@ -2,6 +2,7 @@
 package org.openstreetmap.josm.plugins.pmtilesimagery.layer;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -48,6 +49,19 @@ class ArchiveInfoTest {
     }
 
     @Test
+    void onlyAnotherKindOfFileDoesNotFit(@TempDir Path folder) throws Exception {
+        final byte[] whole = Files.readAllBytes(TestReaders.fixture("raster.pmtiles"));
+        final Path file = Files.write(folder.resolve("a.pmtiles"), whole);
+        final ArchiveInfo info = ArchiveInfo.open(file.toUri());
+        assertTrue(info.stillFits());
+        Files.delete(file);
+        assertTrue(info.stillFits(), "a file that cannot be read now says nothing");
+        java.util.Arrays.fill(whole, (int) info.getArchive().getHeader().tileOffset(), whole.length, (byte) 1);
+        Files.write(file, whole);
+        assertFalse(info.stillFits());
+    }
+
+    @Test
     void theAttributionIsPlainText() {
         assertEquals("\u00a9 A & B", ArchiveInfo.plainText("<a href=\"https://example.org\">&copy; A &amp; B</a>"));
     }
@@ -90,6 +104,9 @@ class ArchiveInfoTest {
     void understandsWhatPeopleType(@TempDir Path folder) throws Exception {
         assertEquals(URI.create("https://example.org/a.pmtiles?v=1"), ArchiveInfo.addressOf(" https://example.org/a.pmtiles?v=1 "));
         assertEquals(URI.create("https://example.org/a.pmtiles"), ArchiveInfo.addressOf("pmtiles://https://example.org/a.pmtiles"));
+        assertEquals(URI.create("https://xn--mnchen-3ya.example:8080/M%C3%BC.pmtiles"),
+                ArchiveInfo.addressOf("https://m\u00fcnchen.example:8080/M\u00fc.pmtiles"));
+        assertEquals(URI.create("https://my_server/a.pmtiles"), ArchiveInfo.addressOf("https://my_server/a.pmtiles"));
         final Path file = Files.createFile(folder.resolve("a b.pmtiles"));
         assertEquals(file.toUri(), ArchiveInfo.addressOf(file.toString()));
         final Path umlaut = Files.createFile(folder.resolve("M\u00fcller.pmtiles"));
