@@ -37,6 +37,8 @@ FORBIDDEN = [
 ]
 # (path, what) pairs that are fine: the rule itself has to name the patterns it looks for.
 ALLOWED = {("tools/check_public.py", w) for _, w in FORBIDDEN}
+# The attribution line of issue texts names the public GitHub account on purpose.
+ALLOWED.add(("josm-plugin/docs/issue-pmtiles-raster-layers.md", "account name"))
 
 
 def secret_values() -> list[str]:
