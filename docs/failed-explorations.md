@@ -120,3 +120,12 @@ the co-registration was extended to solve for it on a grid. Moved in memory, the
 render the gain was smaller on the model used for tuning (steps of 0.1 m or more on 51 to 44 % of the tiles), absent on
 another one, and kerbs became slightly less straight. The check that should accept only real heights rejected displaced
 pairs by a hair (R-296, R-298, D-176). An outside height model would be needed.
+
+## Parked cars
+
+**Counting cars after merging all photos on the ground.** Two variants, a vote per ground cell cut into car lengths and
+clusters of the points where cars touch the road, were compared with counts that people made from the same photos. On
+street sides with 3 or more cars they were within ±1 on 52 and 32 % (R-311, D-181 to D-183). Touching cars are one region
+in semantic labels, perpendicular cars stick out of the rendered strip, and two or three photos per car are too few to
+separate them by geometry. Separate the cars in the photo first. The first comparison looked better than it was: most
+sides are empty, so a layer without any car is within ±1 on 68 % of them.

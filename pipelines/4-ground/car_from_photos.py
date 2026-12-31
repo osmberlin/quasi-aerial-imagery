@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exploration: parked cars as oriented rectangles from the per-photo labels, via ground contact points.
+"""Baseline only, not good enough (D-183, R-311). Exploration: parked cars as oriented rectangles from the per-photo labels, via ground contact points.
 
 For every posed photo of a section, the Vistas labels (`scene/labels/<frame>.png`) give the car pixels; the rig mask
 (`scene/masks-rig`) removes the camera's own vehicle and passenger. Per car region the lowest pixel of each column is
@@ -79,6 +79,7 @@ def main() -> int:
     ap.add_argument("--car-length", type=float, default=4.8)
     ap.add_argument("--split-length", type=float, default=6.5)
     ap.add_argument("--max-speed", type=float, default=1.0, help="m/s; faster clusters are moving cars and dropped")
+    ap.add_argument("--days", help="use only photos of these UTC days, comma separated YYYY-MM-DD: a car parks on one day, not on all")
     ap.add_argument("--limit", type=int, default=0, help="first N frames only (test)")
     args = ap.parse_args()
     t0 = time.time()
@@ -89,6 +90,7 @@ def main() -> int:
     names = json.loads((lab_dir / "labels.json").read_text())
     car_ids = np.array([int(k) for k, v in names.items() if v in CAR_CLASSES])
     hmap = heights(args)
+    days = set(args.days.split(",")) if args.days else None
 
     pts, frm, tim = [], [], []
     nframes = 0
@@ -97,6 +99,8 @@ def main() -> int:
         for k, f in enumerate(m.frames):
             if args.limit and nframes >= args.limit:
                 break
+            if days and time.strftime("%Y-%m-%d", time.gmtime(float(m.times[k]))) not in days:
+                continue
             lp = lab_dir / f"{f}.png"
             if not lp.exists():
                 continue
@@ -134,6 +138,10 @@ def main() -> int:
     P = np.concatenate(pts) if pts else np.zeros((0, 2))
     F = np.concatenate(frm) if frm else np.zeros(0, int)
     T = np.concatenate(tim) if tim else np.zeros(0)
+    if len(P) < 2:
+        args.output.write_text(json.dumps({"type": "FeatureCollection", "features": []}))
+        print(json.dumps({"frames": nframes, "points": int(len(P)), "cars": 0}))
+        return 0
     pairs = cKDTree(P).query_pairs(args.eps, output_type="ndarray")
     g = coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(P), len(P)))
     ncl, cl = connected_components(g, directed=False)

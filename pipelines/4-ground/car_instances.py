@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exploration: one oriented rectangle per car from the projected labels (no new model).
+"""Baseline only, not good enough (D-183, R-311). Exploration: one oriented rectangle per car from the projected labels (no new model).
 
 `car_layer.py` keeps cells where at least 80 % of the vote is "vehicle" and writes blobs: a row of parked cars becomes
 one polygon, and a car seen from one side only often falls below the threshold. This prototype
