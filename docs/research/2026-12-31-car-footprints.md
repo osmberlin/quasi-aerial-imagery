@@ -12,7 +12,10 @@ same 360° photos, so a good method should reach about ±1 per side.
 - Recommended (D-183): separate the cars **in each photo** (instances), follow them through the photos of **one visit**
   along the street, and fit the rectangle last. The count comes from following, the area from the fit.
 - The deciding test passed (R-312): in the 24 densest photos the instance model found 116 of 117 cars, one pair was
-  merged. Next is a proper matching along the street, checked on sides that were not used so far.
+  merged.
+- A commercially usable model does the same job about 12 to 20 times faster (R-313): RF-DETR-Seg, about 0.26 s per photo
+  for both sides of the street. On 21 street sides with 3+ cars that were not used before, 90 % are within ±1.
+- What is left is mostly not a detection error: real parked cars on private ground, and cars in a side street.
 
 ## The benchmark
 
@@ -90,8 +93,8 @@ parked cars, 94 % of the perpendicular ones
 **What to expect** (simulation with independent errors, so optimistic): with 90 % of the cars found and 5 % false ones,
 83 % of the sides with 3+ cars land within ±1; with 95 %, 94 %. ±1 on nearly every long side needs about 97 %.
 
-**Cost:** the present labels take about 1.5 s per photo, 17 hours for 39,600 photos. If one inference gives both
-results, the extra cost is small. The photos lie on the slow external disk and must be brought back in batches.
+**Cost:** the present labels take about 1.5 s per photo, 17 hours for 39,600 photos. RF-DETR-Seg adds about 3 hours
+(0.26 s per photo, extrapolated). The photos lie on the slow external disk and must be brought back in batches.
 
 ## Stage 1: do the masks separate the cars? (R-312)
 
@@ -109,16 +112,44 @@ Yes. Eleven sides, 392 photos, from narrow streets with parallel parking to rows
   on private ground or on a parallel road.
 - Cost: 1.5 to 2.8 s per view, two views per photo: 33 to 62 hours for 39,600 photos on top of the present labels. One
   model has to serve both, or a faster one is needed.
-- Licence: the tested weights are non-commercial. RF-DETR-Seg is Apache 2.0 in all sizes and is the candidate for
-  commercial use; untested here.
+- Licence: the tested weights are non-commercial. RF-DETR-Seg (Apache 2.0) replaces them, see stage 2.
+
+## Stage 2: follow and count with RF-DETR-Seg (R-313)
+
+RF-DETR-Seg Large (Apache 2.0, 145 MB), one cylindrical view per side of the street: 170° wide, from 27° above to 66°
+below the horizon. A car beside the camera then fits whole into one view. 69 edges, 1,486 photos, one visit each.
+
+| Street sides | Method | Within ±1, sides with 3+ cars | WAPE | False cars per empty side |
+|---|---|---|---|---|
+| 58 edges not used before (116 sides, 21 with 3+) | **instances, frozen settings** | 90 % | 48 % | 0.53 |
+| | ground raster | 86 % | 37 % | 0.28 |
+| | contact points | 62 % | 66 % | 0.64 |
+| 11 edges used for tuning, long rows (22 sides, 14 with 3+) | **instances** | 57 % | 29 % | 3.40 (5 sides) |
+| | ground raster | 21 % | 71 % | 2.40 |
+| | contact points | 29 % | 55 % | 5.60 |
+
+- The gain is in the long and perpendicular rows, where the old methods break down. On quiet streets with few cars the
+  ground raster is as good, and it has fewer false cars there. 21 sides cannot rank 90 against 86 %.
+- All 59 false cars on empty sides were looked at. Nearly all are real, parked vehicles: in driveways, carports and
+  yards, or around the corner in a side street. One is a trailer.
+- Assigning a car only to its nearest edge, and only if its near side is at most 1 m beyond the centre line, gives 95 %,
+  34 % and 0.36 on the 58 edges. The 1 m was chosen on these edges, so this line is **not** a validation.
+- Distance alone cannot separate private from public: perpendicular public bays are as far away as driveways. That needs
+  the boundary of the public street area (cadastre) or the kerb.
+- Against the Vistas model on the same 392 views: 797 of 953 Vistas masks have the same car (overlap above 0.6), 20 lie in
+  a larger mask, 136 have no partner. Of the 45 largest without a partner 44 are the rider's helmet, which Vistas
+  takes for a car, and one is a trailer. The smaller 91 were not looked at.
+- Input size 1008 px instead of 504 finds more far cars, takes four times as long and did not count better (3 streets).
+- The human counts are not always right. On one street 6 left and 4 right were entered, the photos of the
+  only visit show 12 cars on the left and none on the right. This inflates the errors of the 11 edges.
 
 ## Plan with stop rules
 
 | Stage | Work | Stop or change if |
 |---|---|---|
 | 1. Instances only (**passed**, R-312) | about 40 training sides, one visit each, about 400 photos; do the masks separate the cars? | fewer than 95 % of the cars within 10 m found, or more than 5 % merged or split: try the second model, then the fallback |
-| 2. Follow and count | the same sides, against the count | under 70 % of the sides with 3+ cars within ±1 |
-| 3. Check | unseen test edges, once, settings frozen | under 80 % |
+| 2. Follow and count (**passed**, R-313: 77 % of 35 sides, 90 % of the 21 new ones) | the training sides, against the count | under 70 % of the sides with 3+ cars within ±1 |
+| 3. Check, after the rule for private ground | unseen test edges, once, settings frozen | under 80 % |
 | 4. Pipeline | `labels` also writes instances, a new step `cars` after `align` writes one layer per visit | the time of `labels` more than doubles |
 
 In parallel, about 30 sides should be counted a second time by another person without seeing the first number, to know

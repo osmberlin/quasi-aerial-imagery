@@ -6,8 +6,8 @@ For every posed photo of a section, the Vistas labels (`scene/labels/<frame>.png
 where wheels and sill meet the road. Its ray, turned into map directions with the poses that the sign layer uses
 (`signs/v2/poses.load_section`, already aligned), is cut with the ground plane one camera height below the camera.
 Points of all photos are clustered (single linkage, `--eps` m); a cluster seen in at least `--min-frames` photos is
-one car, or a row of cars,
-unless its per-photo centres move with time faster than `--max-speed` (a moving car); otherwise it is that is cut into car lengths. The rectangle gets the long axis and extent of the points;
+one car or a row of cars,
+which is cut into car lengths, unless its per-photo centres move faster than `--max-speed` (a moving car). The rectangle gets the long axis and extent of the points;
 because a pass sees mostly the near side of a car, a cluster narrower than 1.6 m is widened to 1.8 m away from the
 camera.
 
