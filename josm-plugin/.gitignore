@@ -1,0 +1,6 @@
+.DS_Store
+build/
+.gradle/
+.kotlin/
+# JOSM home, downloads and screenshots of the test container
+.josm-test/

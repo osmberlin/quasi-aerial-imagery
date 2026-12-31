@@ -51,6 +51,7 @@ and what to do when it goes wrong. Setup and the step folders: [pipelines/README
 | [third-party/](third-party/) | script that fetches foreign software and model weights |
 | [viewer/](viewer/) | local MapLibre app to look at results, fade them over a background map and measure |
 | [tools/upload_pmtiles.ts](tools/upload_pmtiles.ts) | uploads raster PMTiles to a plain (old-style) FTP web space, so an editor such as Finch can show them as background imagery via a URL template; settings in `.env` |
+| [josm-plugin/](josm-plugin/) | extra: a plugin for the editor JOSM that shows raster PMTiles; one file to download and put into a folder |
 | [docs/recipe.md](docs/recipe.md) | how to capture and process |
 | [docs/learnings.md](docs/learnings.md) | what we know today and why the settings are what they are |
 | [docs/failed-explorations.md](docs/failed-explorations.md) | dead ends worth knowing |
@@ -65,4 +66,4 @@ something identifiable, please open an issue and it will be taken down.
 
 ## Licence
 
-Code: [MIT](LICENSE). Documentation and result images: [CC BY 4.0](LICENSE-DATA.md).
+Code: [MIT](LICENSE), except [josm-plugin/](josm-plugin/): [GPL v2 or later](josm-plugin/LICENSE). Documentation and result images: [CC BY 4.0](LICENSE-DATA.md).

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<preferences xmlns='http://josm.openstreetmap.de/preferences-1.0' version='19700'>
+  <list key='plugins'><entry value='pmtiles-imagery'/></list>
+  <tag key='pluginmanager.version-based-update.policy' value='never'/>
+  <tag key='pluginmanager.time-based-update.policy' value='never'/>
+  <tag key='language' value='en'/>
+</preferences>
