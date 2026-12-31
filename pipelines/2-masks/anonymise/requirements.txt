@@ -6,3 +6,4 @@ deface>=1.5
 onnxruntime>=1.18
 ultralytics>=8.3
 open-image-models>=0.4
+rasterio>=1.4  # blur_ortho_plates.py

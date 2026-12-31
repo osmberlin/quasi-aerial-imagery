@@ -11,6 +11,7 @@ but only for COLMAP. Why each mask is set the way it is: [docs/learnings.md#mask
 | Semantic labels per frame (Mapillary Vistas) | [`segment/segment_frames.py`](segment/segment_frames.py) | the masks below; vehicles and people excluded from the ground image | `scene_ground.sh` step 1, or by hand |
 | People per frame | [`segment/person_mask.py`](segment/person_mask.py) (D-117) | renderer (`RENDER_MASK_DIR`) | by hand |
 | Check of a finished ground image for plates | [`anonymise/check_ortho_plates.py`](anonymise/check_ortho_plates.py) | the person who releases it | by hand; weak: on the one image tried, 41 false alarms and the one real rest missed (R-292). A person looks at the image in any case |
+| Blur of plates in finished mosaics | [`anonymise/blur_ortho_plates.py`](anonymise/blur_ortho_plates.py) | `5-export/survey_tiles.py` (cleaned mosaics) | by hand, D-179 |
 | Rig zone per frame (passenger, bags, straps just above the helmet) | [`segment/rig_zone_mask.py`](segment/rig_zone_mask.py) | renderer (`RENDER_MASK_DIR`) | by hand; [`../chain/`](../chain/) makes it itself |
 | Licence plates per frame | [`anonymise/plate_masks.py`](anonymise/plate_masks.py) | renderer (`RENDER_MASK_DIR`) | chain, `PLATES=1` |
 | Blurred faces, people and plates | [`anonymise/`](anonymise/) | frames you publish (Panoramax) | by hand |
