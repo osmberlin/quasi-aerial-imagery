@@ -9,9 +9,9 @@ in which every sign is drawn as its pictogram with its code beside the street, w
 to a dot at its position; signs less than 0.5 m apart share one panel. Red: relevant for parking, else blue. Doubtful signs
 have an orange frame, a code without a picture gets the one of its first variant (350-10 for 350), else it is written out. In the PMTiles the pictograms keep their size on the
 screen (from --sign-zoom on, placed anew per level; dots below it), in the GeoTIFF they are about 2 m large.
-With --cars also <out>-cars.pmtiles: one outline per parked car (blue, orange when uncertain) and beside the street the time
-of the visit it was seen in. With --finished the only mosaic is a finished image: it is used as it is and only the versions
-with drawings are written.
+With --cars also <out>-cars.pmtiles: one outline per parked car (blue, orange when uncertain, white without a fill
+when it may have been driving) and beside the street the time of the visit it was seen in. With --finished the only mosaic is a
+finished image: it is used as it is and only the versions with drawings are written.
 Later mosaics lie on top of earlier ones where they overlap; there is no blending between sections.
 Needs gdalbuildvrt, gdal_translate and, for signs, resvg. Nothing is masked here: number plates stay as they are.
 """
@@ -263,22 +263,22 @@ def draw_signs(im: Image.Image, items, icons) -> None:
 
 # --- parked cars ---
 
-CAR, CAR_UNCERTAIN = (29, 78, 216), (234, 88, 12)
+CAR, CAR_UNCERTAIN, CAR_DRIVING = (29, 78, 216), (234, 88, 12), (255, 255, 255)
 VISIT_ZOOM = 18  # the time of the visit is written from this zoom level on
 
 
 def load_cars(path: Path):
-    """Outlines [(corners, certain)] and visits [(x, y, text)] in EPSG:3857, and a box (left, bottom, right, top) for each."""
+    """Outlines [(corners, certain, driving)] and visits [(x, y, text)] in EPSG:3857, and a box (left, bottom, right, top) for each."""
     cars, visits = [], []
     for f in json.loads(path.read_text())["features"]:
         g, p = f["geometry"], f["properties"]
         ring = g["coordinates"][0][:-1] if g["type"] == "Polygon" else [g["coordinates"]]
         x, y = transform("EPSG:4326", "EPSG:3857", *zip(*(c[:2] for c in ring)))
         if g["type"] == "Polygon":
-            cars.append((np.column_stack([x, y]), bool(p["certain"])))
+            cars.append((np.column_stack([x, y]), bool(p["certain"]), bool(p.get("driving"))))
         else:
             visits.append((x[0], y[0], p["visit"]))
-    return (cars, np.array([[*c.min(0), *c.max(0)] for c, _ in cars]).reshape(-1, 4),
+    return (cars, np.array([[*c.min(0), *c.max(0)] for c, *_ in cars]).reshape(-1, 4),
             visits, np.array([[x, y, x, y] for x, y, _ in visits]).reshape(-1, 4))
 
 
@@ -308,11 +308,12 @@ def draw_cars(rgba, z, x, y) -> Image.Image | None:
     draw = ImageDraw.Draw(over)
     line = 5 if z >= 19 else 3 if z >= 17 else 1
     for i in here:
-        corners, certain = cars[i]
+        corners, certain, driving = cars[i]
         px = [((a - w) / res * 2, (n - b) / res * 2) for a, b in corners]
-        colour = CAR if certain else CAR_UNCERTAIN
-        draw.polygon(px, fill=(*colour, 90))
-        draw.line([*px, px[0], px[1]], fill=(*colour, 255), width=line, joint="curve")
+        colour = CAR_DRIVING if driving else CAR if certain else CAR_UNCERTAIN
+        if not driving:
+            draw.polygon(px, fill=(*colour, 90))
+        draw.line([*px, px[0], px[1]], fill=(*colour, 255), width=max(1, line - 2) if driving else line, joint="curve")
     return Image.alpha_composite(im, over.resize((TILE, TILE), Image.LANCZOS))
 
 
@@ -488,7 +489,7 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True, help="path without extension")
     ap.add_argument("--signs", type=Path)
     ap.add_argument("--icons", type=Path, nargs="*", default=[], help="folders with <code>.svg or DE_<code>.svg")
-    ap.add_argument("--cars", type=Path, help="GeoJSON in WGS84: polygons with `certain`, points with `visit` (text)")
+    ap.add_argument("--cars", type=Path, help="GeoJSON in WGS84: polygons with `certain` and optional `driving`, points with `visit` (text)")
     ap.add_argument("--finished", action="store_true", help="the only mosaic is a finished image: do not write it again")
     ap.add_argument("--sign-zoom", type=int, default=18, help="pictograms from this zoom level on, dots for three levels below it")
     ap.add_argument("--minzoom", type=int, default=10)

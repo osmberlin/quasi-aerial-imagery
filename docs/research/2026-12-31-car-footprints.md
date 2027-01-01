@@ -163,7 +163,23 @@ First area: 280 x 300 m in Lörrach, 401 photos of one Sunday morning, 239 cars.
   a measurement. The mosaic is made of photos of several days, so a footprint can also lie on visible ground.
 - The viewer reads the layer from `scenes[].cars` (see the [viewer README](../../viewer/README.md)).
 
-Open: the scripts are still exploratory and not a pipeline step; the layer exists for one visit of one area.
+## The whole town (R-315, D-187)
+
+12,145 footprints, 6,888 of them certain, from 18,409 photos, as a PMTiles layer beside the one with the signs.
+
+- **The first area missed a car park.** Its photos were more than 12 m from a street and had been left out, and cars more
+  than 9 m from the street line were dropped. The check of R-314 drew only photos of its own list and could not see that.
+- **Complete check.** Every vehicle mask within 13 m of a camera must now lie under a footprint. Places without one get a
+  second fit that needs no street. 3.8 % of the masks stay without one: driving cars, vans and campers (the car body
+  is too small for them), cars on another level than the street, partly hidden cars.
+- **One visit per street,** with its time beside the street. Neighbouring streets can show different days.
+- **Driving cars.** Cars that ride along over several photos are removed. A car seen once near the middle of the street,
+  where the mosaic shows open ground, gets a white outline: about 17 of 30 of these were really driving. Cars waiting at a
+  crossing can still look parked.
+- **Another level.** The ground is taken at the height of the street. A car on a raised forecourt or in a garage is
+  placed too near or too far.
+
+Open: the scripts are still exploratory and not a pipeline step; vans and campers need a larger body.
 
 ## Plan with stop rules
 

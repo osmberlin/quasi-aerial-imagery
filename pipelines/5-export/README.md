@@ -4,7 +4,7 @@
 |---|---|
 | [`export_oam.sh`](export_oam.sh) | a ground image (e.g. `ground_twoband.tif` from `scene_ground.sh`) → `<out>.cog.tif` (Cloud Optimized GeoTIFF, EPSG:3857, JPEG 90 with a transparency mask) and `<out>.preview.jpg` |
 | [`align_models.py`](align_models.py) | the ground images of all COLMAP models of one section → one mosaic that agrees with itself and, where road markings allow it, with a reference orthophoto |
-| [`survey_tiles.py`](survey_tiles.py) | the mosaics of all sections → one Cloud Optimized GeoTIFF and one raster PMTiles (WebP, 512 px) of the whole survey; with `--signs` also a version of both with the pictograms beside the street and a line to each sign; with `--cars` also a PMTiles with the outlines of parked cars and the time of the visit per street (`--finished` takes a finished image and writes only the versions with drawings) |
+| [`survey_tiles.py`](survey_tiles.py) | the mosaics of all sections → one Cloud Optimized GeoTIFF and one raster PMTiles (WebP, 512 px) of the whole survey; with `--signs` also a version of both with the pictograms beside the street and a line to each sign; with `--cars` also a PMTiles with the outlines of parked cars (blue, orange when uncertain, white when they may have been driving) and the time of the visit per street (`--finished` takes a finished image and writes only the versions with drawings) |
 | [`export_viewer_data.py`](export_viewer_data.py) | GeoTIFFs of one or more scenes → WebP chunks and `manifest.json` for the [viewer](../../viewer/) |
 
 ## Several models of one section

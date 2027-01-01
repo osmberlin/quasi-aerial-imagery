@@ -130,8 +130,8 @@ def test_cars_on_a_finished_image(tmp_path, monkeypatch):
     def ring(x, y):
         corners = [(x, y), (x + 4, y), (x + 4, y + 2), (x, y + 2), (x, y)]
         return [list(p) for p in zip(*rasterio.warp.transform("EPSG:25832", "EPSG:4326", *zip(*corners)))]
-    cars = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring(x, 5275990)]}, "properties": {"certain": sure}}
-            for x, sure in ((402003, True), (402012, False), (402030, True))]  # the last one stands beside the image
+    cars = [{"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring(x, 5275990)]}, "properties": {"certain": sure, **more}}
+            for x, sure, more in ((402003, True, {}), (402012, False, {}), (402030, True, {}), (402007.5, False, {"driving": True}))]  # the last one stands beside the image
     visit = {"type": "Feature", "geometry": {"type": "Point", "coordinates": ring(402010, 5275984)[0]}, "properties": {"visit": "So 27.09. 9:10"}}
     (tmp_path / "c.geojson").write_text(json.dumps({"features": [*cars, visit]}))
     monkeypatch.setattr(sys, "argv", ["x", "--mosaics", str(image), "--finished", "--cars", str(tmp_path / "c.geojson"), "--out", str(tmp_path / "o/town"), "--jobs", "1"])
@@ -148,3 +148,6 @@ def test_cars_on_a_finished_image(tmp_path, monkeypatch):
     assert blue[2] > blue[0] + 40 and orange[0] > orange[2] + 40 and abs(ground[0] - ground[2]) < 10
     assert beside[2] > beside[0] + 40 and 0 < beside[3] < 200  # see-through where there is no image
     assert min(colour(402010, 5275984.35)[:3]) > 200  # the label
+    inside = colour(402010, 5275991)
+    edge = max((colour(402010, 5275990 + d / 50) for d in range(-5, 6)), key=lambda c: min(c[:3]))
+    assert abs(inside[0] - inside[2]) < 10 and max(inside[:3]) < 150 and min(edge[:3]) > 170  # may have been driving: a white outline only
