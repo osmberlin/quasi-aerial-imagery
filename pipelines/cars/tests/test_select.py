@@ -1,10 +1,15 @@
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import json
+import os
+import sys
+
 import numpy as np
 import pytest
 
-from select_photos import add_paths, best_visit, camera_heights, choose, cover, split_visits
+import select_photos
+from select_photos import add_paths, best_visit, camera_heights, choose, cover, load_edges, split_visits
 
 ZONE = ZoneInfo("Europe/Berlin")
 SUNDAY = datetime(2026, 9, 27, 9, 0, tzinfo=ZONE).timestamp()
@@ -71,3 +76,73 @@ def test_camera_heights_for_all_or_per_camera():
     assert camera_heights("8979=1.805,6340=1.95")("6340_GS1") == 1.95
     with pytest.raises(KeyError):
         camera_heights("8979=1.805")("6340_GS1")
+
+
+def line(points, id="1-2"):
+    return dict(type="Feature", properties=dict(id=id, name="A"), geometry=dict(type="LineString", coordinates=points))
+
+
+def test_repeated_points_of_a_street_are_dropped(tmp_path):
+    a, b = [7.66, 47.61], [7.67, 47.61]
+    (tmp_path / "e.geojson").write_text(json.dumps(dict(features=[line([a, a, b]), line([a, a], "3-4")])))
+    edges = load_edges(tmp_path / "e.geojson", "EPSG:25832")
+    assert [(e["id"], len(e["line"])) for e in edges] == [("1-2", 2)]
+
+
+@pytest.fixture
+def survey(tmp_path, monkeypatch):
+    """select_photos.main() on a street with one ride; the poses come from a stand-in."""
+    from pyproj import Transformer
+    section = tmp_path / "S1"
+    (section / "ingest").mkdir(parents=True)
+    (section / "ingest/photos.csv").write_text("name\n")
+    (tmp_path / "sections.txt").write_text("S1\n")
+    to_wgs = Transformer.from_crs("EPSG:25832", "EPSG:4326", always_xy=True)
+    (tmp_path / "e.geojson").write_text(json.dumps(dict(features=[line([to_wgs.transform(4e5, 527e4), to_wgs.transform(4e5 + 100, 527e4)])])))
+    loads, here = [], ride(SUNDAY, range(0, 101, 5))
+    for p in here:
+        p.update(centre=[4e5 + p["centre"][0], 527e4, 0.0], rotation=np.eye(3).tolist(), convention="", section="S1", size=21)
+
+    def load(sections, crs, cache):
+        loads.append(1)
+        return [dict(p) for p in here], "EPSG:25832"
+
+    monkeypatch.setattr(select_photos, "load_photos", load)
+
+    def run(height="1.9", zone="Europe/Berlin"):
+        monkeypatch.setattr(sys, "argv", ["select", "--sections", str(tmp_path / "sections.txt"), "--edges", str(tmp_path / "e.geojson"),
+                                          "--camera-height", height, "--timezone", zone, "--out", str(tmp_path / "photos.json")])
+        select_photos.main()
+        return json.loads((tmp_path / "photos.json").read_text()), len(loads)
+
+    run.folder, run.here = tmp_path, here
+    return run
+
+
+def test_the_photo_list_is_kept_until_something_it_depends_on_changes(survey):
+    first, n = survey()
+    assert n == 1 and len(first["photos"]) == 21 and survey() == (first, 1)
+    higher, n = survey(height="2.1")
+    assert n == 2 and higher["photos"][0]["height"] == 2.1
+    assert higher["photos"][0]["masks"] == first["photos"][0]["masks"]          # the views are the same
+    assert survey(height="2.1", zone="UTC")[1] == 3
+    os.utime(survey.folder / "S1/ingest/photos.csv", (1, 1))
+    assert survey(height="2.1", zone="UTC")[1] == 4
+
+
+def test_a_corrected_street_asks_for_new_masks(survey):
+    first, _ = survey()
+    file = survey.folder / "e.geojson"
+    data = json.loads(file.read_text())
+    data["features"][0]["geometry"]["coordinates"][1][1] += 5e-5
+    file.write_text(json.dumps(data))
+    second, _ = survey()
+    assert not {p["masks"] for p in first["photos"]} & {p["masks"] for p in second["photos"]}
+
+
+def test_an_empty_choice_is_an_error(survey):
+    for p in survey.here:
+        p["centre"][1] += 5000
+    with pytest.raises(SystemExit, match="none of 21 photos"):
+        survey()
+    assert not (survey.folder / "photos.json").exists()

@@ -74,23 +74,28 @@ def main():
     ready = queue.Queue(4)
 
     def read(part):
-        for p in part:
-            file = photo_file(p)
-            erp = cv2.imread(str(file)) if file else None
-            ready.put((p, None if erp is None else {s: render_view(erp, p, s) for s in SIDES}))
-        ready.put(None)
+        try:
+            for p in part:
+                try:
+                    file = photo_file(p)
+                    erp = cv2.imread(str(file)) if file else None
+                    ready.put((p, "no readable photo" if erp is None else {s: render_view(erp, p, s) for s in SIDES}))
+                except Exception as error:      # one bad photo must neither end the run nor leave the main loop waiting
+                    ready.put((p, repr(error)))
+        finally:
+            ready.put(None)
 
     for k in range(o.readers):
         threading.Thread(target=read, args=(todo[k::o.readers],), daemon=True).start()
-    t0, done, missing, ended = time.time(), 0, [], 0
+    t0, done, failed, ended = time.time(), 0, [], 0
     while ended < o.readers:
         item = ready.get()
         if item is None:
             ended += 1
             continue
         photo, views = item
-        if views is None:
-            missing.append(f"{photo['section']}: {photo['name']}")
+        if isinstance(views, str):
+            failed.append(f"{photo['section']}: {photo['name']}: {views}")
             continue
         for side in SIDES:
             file = target(photo, side)
@@ -102,8 +107,8 @@ def main():
             print(f"{done}/{len(todo)}, {(time.time() - t0) / done:.2f} s per photo", flush=True)
         if done % 250 == 0 and o.device == "mps":
             torch.mps.empty_cache()
-    print(f"{done} photos done, {len(missing)} not found", *missing, sep="\n")
-    sys.exit(1 if missing else 0)
+    print(f"{done} photos done, {len(failed)} failed", *failed, sep="\n")
+    sys.exit(1 if failed else 0)
 
 
 if __name__ == "__main__":

@@ -228,9 +228,19 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
 An optional step, [`pipelines/cars`](../pipelines/cars/README.md), draws one footprint per parked car. It helps a person who
 counts and does not replace them (D-185).
 
-- Separate the cars in the photo, not on the ground. Side views of 170° and RF-DETR-Seg Large (Apache 2.0) came within ±1 of
-  the human count on 90 % of 21 street sides with 3 or more cars (R-313); methods that first merge all photos on the ground
-  reached 32 and 52 % (R-311).
+- In long and perpendicular rows, separate the cars in the photo, not on the ground. Compared with the human count on the same
+  sides (R-313, side views of 170° and RF-DETR-Seg Large, Apache 2.0):
+
+  | Street sides | Method | Within ±1, sides with 3+ cars | Summed error (WAPE) | False cars per empty side |
+  |---|---|---|---|---|
+  | 58 new edges, 21 sides with 3+ cars | separated in the photo | 90 % | 48 % | 0.53 |
+  | | ground raster | 86 % | 37 % | 0.28 |
+  | 11 edges with long rows, used for tuning, 14 sides with 3+ | separated in the photo | 57 % | 29 % | 3.40 |
+  | | ground raster | 21 % | 71 % | 2.40 |
+
+  On quiet streets no gain is proven: 21 sides cannot rank 90 against 86 %, and the raster had the smaller summed error and
+  fewer false cars. Most false cars were real ones on private ground. Single footprints are the other reason for this way: the
+  raster does not tell touching cars apart.
 - Show one visit per street. Cars of several days lie on top of each other (D-187).
 - Two detections in one photo are two cars, however close their fits are (R-314).
 - Check for completeness, not only for correctness: a sample of the cars that were found said nothing about a car park whose

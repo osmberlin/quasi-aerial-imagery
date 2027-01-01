@@ -165,7 +165,7 @@ function MapCanvas({
     const car = event.features?.[0]
     // A click on a car shows its details, unless a measurement is in progress.
     if (measureStart === null && car) {
-      setSelectedCar({ position: point, car: car.properties as CarProperties })
+      setSelectedCar({ sceneId: scene.id, position: point, car: car.properties as CarProperties })
       return
     }
     setSelectedCar(null)
@@ -279,7 +279,7 @@ function MapCanvas({
           </Marker>
         ))}
 
-      {showCars && selectedCar && (
+      {showCars && selectedCar?.sceneId === scene.id && (
         <CarPopup selected={selectedCar} onClose={() => setSelectedCar(null)} />
       )}
 

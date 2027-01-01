@@ -48,8 +48,9 @@ The export writes `manifest.json` next to its tile images. The schema is in
 - `tiles[]`: `image` (path relative to the data folder, e.g. `beispiel-nord/nearest/0_1.png`) and
   `corners` in local metres, order top-left, top-right, bottom-right, bottom-left.
 - `scenes[].cars` (optional): `{ "file": "<path>.geojson" }`, one WGS84 polygon per parked car with `id`, `photos`,
-  `certain`, `seen` and `street` (`src/data/cars.ts`). Blue: seen in two or more photos, orange: uncertain. A click on
-  a car shows its details instead of starting a measurement.
+  `certain`, `seen`, `street` and optional `driving` (`src/data/cars.ts`), as written by [pipelines/cars](../pipelines/cars/README.md);
+  its points with the visit per street are not shown. Blue: seen in two or more photos, orange: uncertain, white outline:
+  may have been driving. A click on a car shows its details instead of starting a measurement.
 - Local metres are x east and y north from `origin`. They are converted with the WGS84 series at the
   origin latitude (`src/geo/coordinates.ts`).
 

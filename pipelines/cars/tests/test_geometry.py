@@ -4,7 +4,7 @@ import pytest
 
 import views
 from geometry import Places, car_body, footprint, line_angle, nelder_mead, overlap
-from streets import Streets
+from streets import Streets, without_repeats
 
 
 def car(x=0.0, y=0.0, heading=0.0, length=4.0, **more):
@@ -62,6 +62,12 @@ def test_position_along_and_across_a_bent_street():
     assert s.edge_length == pytest.approx([100])
 
 
+def test_a_repeated_point_is_dropped_and_never_gives_a_direction():
+    assert without_repeats([[0, 0], [0, 0], [9, 0], [9, 0]]) == [[0, 0], [9, 0]]
+    with pytest.raises(ValueError):
+        Streets([dict(id="1", name=None, line=[[0, 0], [0, 0], [9, 0]])])
+
+
 def test_a_street_close_by_goes_before_the_path_of_the_camera():
     s = Streets([STREET, PATH])
     assert s.edges[s.edge_of[s.nearest(np.array([20, 5]))]]["id"] == "1-2"
@@ -84,6 +90,13 @@ def test_the_two_sides_of_a_street_are_different_rows():
     s = Streets([STREET])
     assert s.side(np.array([20, 3])) == [0, True]
     assert s.side(np.array([20, -3])) == [0, False]
+
+
+def test_the_key_of_a_view_changes_with_axis_and_pose_only():
+    photo = dict(axis=[1.0, 0.0], rotation=np.eye(3).tolist(), convention="a", height=1.9)
+    key = views.view_key(photo)
+    assert views.view_key(dict(photo, height=2.0)) == key
+    assert len({key, views.view_key(dict(photo, axis=[0.0, 1.0])), views.view_key(dict(photo, rotation=(-np.eye(3)).tolist()))}) == 3
 
 
 @pytest.mark.parametrize("side, sign", [("left", 1), ("right", -1)])

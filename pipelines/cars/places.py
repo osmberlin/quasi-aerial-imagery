@@ -2,6 +2,7 @@
 import cv2
 import numpy as np
 import rasterio
+from rasterio.crs import CRS
 from rasterio.windows import from_bounds
 from scipy.spatial import cKDTree
 
@@ -72,8 +73,10 @@ def merge(cars):
 class Image:
     """The finished ground image: where it shows ground, no parked car can have been left out."""
 
-    def __init__(self, path):
+    def __init__(self, path, crs):
         self.file = rasterio.open(path)
+        if self.file.crs != CRS.from_user_input(crs):
+            raise ValueError(f"{path} is in {self.file.crs}, the photos are in {crs}: warp the image first")
 
     def ground_share(self, car):
         """Share of a footprint for which the image shows ground (0 to 1)."""

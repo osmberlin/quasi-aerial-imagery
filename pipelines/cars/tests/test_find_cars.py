@@ -1,6 +1,7 @@
 """A street of known cars: their outlines drawn into the side views must come back as the same cars."""
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,10 +16,11 @@ from rasterio.transform import from_origin
 import views
 from detect_vehicles import save, vehicles_only
 from export_geojson import may_drive, to_geojson
-from find_cars import find_cars
+from find_cars import Stages, find_cars, inputs
 from geometry import car_body, line_angle
-from places import group_gaps, merge, riding_along, without_doubles
+from places import Image, group_gaps, merge, riding_along, without_doubles
 from streets import Streets
+from survey import Survey
 
 CARS = Path(__file__).resolve().parents[1]
 X0, Y0, CAMERA = 400000.0, 5270000.0, 1.9
@@ -103,6 +105,34 @@ def test_finished_stages_are_kept_and_other_settings_refused(run, capsys):
     assert text.count("kept") == 10
     with pytest.raises(SystemExit):
         find_cars(folder / "photos.json", folder / "image.tif", folder / "run", max_offset=5)
+
+
+def test_a_changed_image_or_mask_is_noticed_and_a_missing_one_refused(run, tmp_path):
+    folder, _ = run
+    shutil.copytree(folder, tmp_path / "s", copy_function=shutil.copy2)
+    photos, image, out = tmp_path / "s/photos.json", tmp_path / "s/image.tif", tmp_path / "s/run"
+    survey, note = Survey(photos), json.loads((folder / "run/settings.json").read_text())["inputs"]
+    assert inputs(survey, photos, image)["masks"] == note["masks"]
+    os.utime(image, (1, 1))                                 # an older date counts as another image too
+    assert inputs(survey, photos, image)["image"][2] != note["image"][2]
+    mask = survey.mask_files()[0]
+    mask.write_bytes(mask.read_bytes() + b" ")
+    assert inputs(survey, photos, image)["masks"] != note["masks"]
+    mask.unlink()
+    with pytest.raises(SystemExit, match="1 of 26 mask files"):
+        find_cars(photos, image, out)
+
+
+def test_stages_older_than_the_settings_are_not_kept(tmp_path):
+    (tmp_path / "a.json").write_text("[1]")
+    now = (tmp_path / "a.json").stat().st_mtime
+    assert Stages(tmp_path, now).run("a.json", lambda: [2]) == [1]
+    assert Stages(tmp_path, now + 1).run("a.json", lambda: [2]) == [2]
+
+
+def test_an_image_in_another_crs_is_refused(run):
+    with pytest.raises(ValueError, match="EPSG:25832"):
+        Image(run[0] / "image.tif", "EPSG:25833")
 
 
 def test_several_processes_give_the_same_cars(run, tmp_path):
@@ -196,6 +226,7 @@ def test_detection_writes_both_sides_and_goes_on_where_it_stopped(tmp_path, monk
     (tmp_path / "S1/ingest/frames").mkdir(parents=True)
     photos = [dict(name=n, section=str(tmp_path / "S1"), axis=[1, 0], convention="", rotation=np.eye(3).tolist(), masks=f"masks/{n}_")
               for n in ("a", "b", "gone")]
+    photos.append(dict(photos[0], name="b", rotation="broken", masks="masks/broken_"))     # render_view fails in the reader
     for n in "ab":
         cv2.imwrite(str(tmp_path / f"S1/ingest/frames/{n}.JPG"), np.zeros((256, 512, 3), np.uint8))
     (tmp_path / "photos.json").write_text(json.dumps(dict(photos=photos)))
@@ -203,7 +234,8 @@ def test_detection_writes_both_sides_and_goes_on_where_it_stopped(tmp_path, monk
     monkeypatch.setattr(sys, "argv", ["detect", str(tmp_path / "photos.json"), "--weights", str(tmp_path / "w.pt"), "--device", "cpu"])
     with pytest.raises(SystemExit) as end:
         detect_vehicles.main()
-    assert end.value.code == 1 and "gone" in capsys.readouterr().out            # a missing photo is an error
+    text = capsys.readouterr().out
+    assert end.value.code == 1 and "gone: no readable photo" in text and "2 photos done, 2 failed" in text
     assert calls == [(views.WIDTH, views.HEIGHT)] * 4
     assert sorted(f.name for f in (tmp_path / "masks").iterdir()) == ["a_left.npz", "a_right.npz", "b_left.npz", "b_right.npz"]
     with pytest.raises(SystemExit):
@@ -235,4 +267,4 @@ def test_the_runner_goes_through_all_steps_and_stops_at_a_failure(tmp_path):
     log.unlink()
     done = run(CAMERA_HEIGHTS="1.9")
     assert done.returncode == 0, done.stdout + done.stderr
-    assert log.read_text().split() == ["detect_vehicles.py", "find_cars.py", "export_geojson.py", "survey_tiles.py"]
+    assert log.read_text().split() == ["select_photos.py", "detect_vehicles.py", "find_cars.py", "export_geojson.py", "survey_tiles.py"]

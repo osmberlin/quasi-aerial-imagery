@@ -19,6 +19,8 @@ const CarSchema = z.object({
     photos: z.number().int(),
     /** False for a car that only one photo shows, or whose outline fits badly. */
     certain: z.boolean(),
+    /** True for a car that may have been driving; missing for all others. */
+    driving: z.boolean().optional(),
     /** Local time of the first photo, ready to show. */
     seen: z.string(),
     street: z.string(),
@@ -30,13 +32,28 @@ const CarsSchema = z.object({
   features: z.array(CarSchema),
 })
 
+/** The file also holds a point per street with the time of its visit (pipelines/cars), for the PMTiles only. */
+const CarFileSchema = z.object({
+  type: z.literal('FeatureCollection'),
+  features: z.array(z.looseObject({ geometry: z.looseObject({ type: z.string() }) })),
+})
+
 export type Cars = z.infer<typeof CarsSchema>
 export type CarProperties = z.infer<typeof CarSchema>['properties']
+
+/** The cars of a file; throws when a polygon is not a car. */
+export function parseCars(file: unknown): Cars {
+  const { type, features } = CarFileSchema.parse(file)
+  return CarsSchema.parse({
+    type,
+    features: features.filter(({ geometry }) => geometry.type !== 'Point'),
+  })
+}
 
 async function loadCars(url: string): Promise<Cars> {
   const response = await fetch(url)
   if (!response.ok) throw new Error(`Autos nicht gefunden: ${url}`)
-  return CarsSchema.parse(await response.json())
+  return parseCars(await response.json())
 }
 
 /** The cars of the scene, or undefined while loading and for scenes without a car layer. */

@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Parked cars of a survey: photos.json + vehicle masks -> cars.json, one car body per car.
 
-Stages, each in its own file below --out, each skipped when its file is newer than the one before it:
+Stages, each in its own file below --out, each skipped when its file is newer than the one before it. When the photo list, the
+image or the masks are others than in the last run (inputs in settings.json), all stages run again:
   fits.json        cars followed from photo to photo, one fitted body each
   merged.json      one car per place, checked against the photos that should show it
   riding.json      cars that drove beside the camera, taken out
@@ -83,15 +84,29 @@ class Stages:
         return data
 
 
+def inputs(survey, photos_json, image_path):
+    """Path, size and date of what the stages are made from; the masks as number, bytes and newest date."""
+    files = survey.mask_files()
+    missing = [f.name for f in files if not f.exists()]
+    if missing:
+        sys.exit(f"{len(missing)} of {len(files)} mask files are missing, for instance {missing[0]}: run detect_vehicles.py first")
+    masks = [f.stat() for f in files]
+    seen = {k: [str(Path(f).resolve()), Path(f).stat().st_size, Path(f).stat().st_mtime] for k, f in (("photos", photos_json), ("image", image_path))}
+    return dict(seen, masks=[len(masks), sum(s.st_size for s in masks), max(s.st_mtime for s in masks)])
+
+
 def find_cars(photos_json, image_path, out, jobs=1, max_offset=13.0):
-    survey, image = Survey(photos_json), places.Image(image_path)
+    survey = Survey(photos_json)
+    image = places.Image(image_path, survey.crs)
     out.mkdir(parents=True, exist_ok=True)
-    settings = dict(photos=str(Path(photos_json).resolve()), image=str(Path(image_path).resolve()), max_offset=max_offset)
+    settings = dict(max_offset=max_offset, inputs=inputs(survey, photos_json, image_path))
     note = out / "settings.json"
-    if note.exists() and json.loads(note.read_text()) != settings:
-        sys.exit(f"{out} holds a run with other settings (settings.json): choose another folder")
-    note.write_text(json.dumps(settings, indent=1))
-    workers, stages = Workers(photos_json, jobs), Stages(out, Path(photos_json).stat().st_mtime)
+    before = json.loads(note.read_text()) if note.exists() else None
+    if before and before["max_offset"] != max_offset:
+        sys.exit(f"{out} holds a run with --max-offset {before['max_offset']}: choose another folder")
+    if before != settings:          # stages older than this file are not kept
+        note.write_text(json.dumps(settings, indent=1))
+    workers, stages = Workers(photos_json, jobs), Stages(out, note.stat().st_mtime)
     every_photo = range(len(survey.photos))
 
     def fits():

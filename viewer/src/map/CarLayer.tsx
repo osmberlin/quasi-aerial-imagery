@@ -11,15 +11,23 @@ export const CAR_LAYER_IDS = [CAR_FILL_ID, CAR_LINE_ID]
 
 export const CAR_COLOR = '#1d4ed8'
 export const CAR_UNCERTAIN_COLOR = '#ea580c'
+export const CAR_DRIVING_COLOR = '#ffffff'
+
+const IS_DRIVING = ['==', ['get', 'driving'], true]
 
 const COLOR_BY_CERTAINTY = [
   'case',
+  IS_DRIVING,
+  CAR_DRIVING_COLOR,
   ['get', 'certain'],
   CAR_COLOR,
   CAR_UNCERTAIN_COLOR,
 ] as unknown as string
 
 type CarLayerProps = { scene: Scene; dataBaseUrl: string; adjustment: Adjustment }
+
+/** A car that may have been driving is only an outline. The invisible fill still takes the click. */
+const FILL_OPACITY = ['case', IS_DRIVING, 0, 0.35] as unknown as number
 
 /** One outline with a light fill per parked car, above the result images. */
 export function CarLayer({ scene, dataBaseUrl, adjustment }: CarLayerProps) {
@@ -32,7 +40,7 @@ export function CarLayer({ scene, dataBaseUrl, adjustment }: CarLayerProps) {
         id={CAR_FILL_ID}
         type="fill"
         source={SOURCE_ID}
-        paint={{ 'fill-color': COLOR_BY_CERTAINTY, 'fill-opacity': 0.35 }}
+        paint={{ 'fill-color': COLOR_BY_CERTAINTY, 'fill-opacity': FILL_OPACITY }}
       />
       <Layer
         id={CAR_LINE_ID}
@@ -44,7 +52,7 @@ export function CarLayer({ scene, dataBaseUrl, adjustment }: CarLayerProps) {
   )
 }
 
-export type SelectedCar = { position: LngLat; car: CarProperties }
+export type SelectedCar = { sceneId: string; position: LngLat; car: CarProperties }
 
 export function CarPopup({ selected, onClose }: { selected: SelectedCar; onClose: () => void }) {
   const { position, car } = selected
@@ -63,6 +71,7 @@ export function CarPopup({ selected, onClose }: { selected: SelectedCar; onClose
       <p className="text-sm">
         {car.photos === 1 ? 'In 1 Foto' : `In ${car.photos} Fotos`}, {car.seen} Uhr
       </p>
+      {car.driving && <p className="text-sm">Fuhr vielleicht gerade</p>}
       {!car.certain && <p className="text-sm text-orange-800">Unsicher, bitte im Foto prüfen</p>}
     </Popup>
   )

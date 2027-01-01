@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { IDENTITY_ADJUSTMENT } from '../geo/adjustment'
 import { lngLatToLocal } from '../geo/coordinates'
-import { type Cars, placeCars } from './cars'
+import { type Cars, parseCars, placeCars } from './cars'
 
 const scene = {
   origin: [7.66, 47.61] as [number, number],
@@ -37,5 +37,28 @@ describe('placeCars', () => {
     const [x0, y0] = lngLatToLocal(scene.origin, corner)
     expect(x - x0).toBeCloseTo(0.5, 6)
     expect(y - y0).toBeCloseTo(-2, 6)
+  })
+})
+
+describe('parseCars', () => {
+  const visit = {
+    type: 'Feature',
+    geometry: { type: 'Point', coordinates: corner },
+    properties: { visit: 'So 27.09. 9:10', edge: '1-2', street: '' },
+  }
+
+  it('leaves out the points with the visit of a street', () => {
+    expect(parseCars({ ...cars, features: [...cars.features, visit] })).toEqual(cars)
+  })
+
+  it('keeps the mark of a car that may have been driving', () => {
+    const [car] = cars.features
+    const driving = { ...car, properties: { ...car?.properties, certain: false, driving: true } }
+    expect(parseCars({ ...cars, features: [driving] }).features[0]?.properties.driving).toBe(true)
+  })
+
+  it('does not hide a broken car', () => {
+    const broken = { ...cars.features[0], properties: { id: 1 } }
+    expect(() => parseCars({ ...cars, features: [broken] })).toThrow()
   })
 })

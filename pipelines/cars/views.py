@@ -4,6 +4,9 @@
 A photo is a dict of photos.json (see select_photos.py): `centre` (x, y, z in map coordinates), `rotation` (camera ray ->
 map direction), `convention` (axes of the camera frame) and `axis` (direction of the street, unit vector in the map).
 """
+import hashlib
+import json
+
 import cv2
 import numpy as np
 
@@ -12,6 +15,12 @@ WIDTH, FIELD_DEG = 1536, 170.0
 FOCAL = WIDTH / np.radians(FIELD_DEG)                 # pixels per radian and per unit of tan(elevation)
 HORIZON = int(FOCAL * np.tan(np.radians(27)))         # row of the horizon
 HEIGHT = HORIZON + int(FOCAL * np.tan(np.radians(66)))
+
+
+def view_key(photo):
+    """Short name for what the side views of a photo look like: another street axis, pose or view size gives another key."""
+    shape = [WIDTH, HEIGHT, FIELD_DEG, photo["convention"], np.round(photo["axis"], 6).tolist(), np.round(photo["rotation"], 6).tolist()]
+    return hashlib.sha256(json.dumps(shape).encode()).hexdigest()[:10]
 
 
 def view_axes(photo, side):

@@ -10,12 +10,19 @@ STREET_FIRST_M = 9.0        # a street this close goes before the path of the ca
 OTHER_STREET_M = 25.0       # how far a car may be from the street that lends it a visit
 
 
+def without_repeats(line):
+    """A line without points that repeat the one before: a segment of length zero has no direction."""
+    return [p for k, p in enumerate(line) if k == 0 or list(p) != list(line[k - 1])]
+
+
 class Streets:
     def __init__(self, edges):
         self.edges = edges
         self.start = np.array([p for e in edges for p in e["line"][:-1]], float).reshape(-1, 2)
         self.step = np.array([p for e in edges for p in e["line"][1:]], float).reshape(-1, 2) - self.start
         self.length = np.linalg.norm(self.step, axis=1)
+        if not self.length.all():
+            raise ValueError("a street line repeats a point, see without_repeats()")
         self.edge_of = np.array([k for k, e in enumerate(edges) for _ in e["line"][:-1]], int)
         lengths = [np.linalg.norm(np.diff(np.array(e["line"], float), axis=0), axis=1) for e in edges]
         self.before = np.concatenate([np.concatenate([[0], np.cumsum(s)[:-1]]) for s in lengths])   # metres before a segment

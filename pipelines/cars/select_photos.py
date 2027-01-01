@@ -12,8 +12,12 @@ car park) are kept when they belong to the visit of the nearest street; their ow
 several sections, the last one counts. A path may be relative to the list. Each section holds ingest/photos.csv, the COLMAP
 models under scene/colmap/run/sparse and aligned/shifts.json. --edges are street centre lines (WGS84 LineStrings with the
 properties `id` and `name`), cut at junctions.
+
+An existing photos.json is kept when it was made from the same settings, streets, poses and placements (`made_from` in it).
+Masks are named after the view they belong to, so a changed street or pose asks for new ones.
 """
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -23,8 +27,9 @@ from zoneinfo import ZoneInfo
 
 import numpy as np
 
-from streets import Streets
+from streets import Streets, without_repeats
 from survey import camera_of
+from views import view_key
 
 BESIDE_M = 12.0             # a photo this close to an edge line was taken on that street
 AWAY_M = 45.0               # ... up to here it still belongs to the visit of that street
@@ -124,6 +129,8 @@ def load_photos(sections, crs, cache):
                 if m.times[i] and (name not in here or here[name]["size"] < len(m.frames)):
                     here[name] = dict(name=name, time=float(m.times[i]), section=str(s), convention=convention[m.name],
                                       centre=m.centres[i].tolist(), rotation=m.rots[i].tolist(), size=len(m.frames))
+        if not here:
+            print(f"WARNING: no photo with a pose and a capture time in {s}", flush=True)
         every.update({(n, round(p["time"])): p for n, p in here.items()})
     return sorted(every.values(), key=lambda p: p["time"]), crs
 
@@ -131,9 +138,20 @@ def load_photos(sections, crs, cache):
 def load_edges(geojson, crs):
     from pyproj import Transformer
     to_map = Transformer.from_crs("EPSG:4326", crs, always_xy=True)
-    return [dict(id=str(f["properties"]["id"]), name=f["properties"].get("name"),
-                 line=[list(to_map.transform(*q[:2])) for q in f["geometry"]["coordinates"]])
-            for f in json.loads(Path(geojson).read_text())["features"]]
+    edges = [dict(id=str(f["properties"]["id"]), name=f["properties"].get("name"),
+                  line=without_repeats([list(to_map.transform(*q[:2])) for q in f["geometry"]["coordinates"]]))
+             for f in json.loads(Path(geojson).read_text())["features"]]
+    return [e for e in edges if len(e["line"]) > 1]
+
+
+def made_from(sections, edges, **settings):
+    """Everything photos.json depends on: the settings, the street file by content, the files of a section by size and date."""
+    stamps = {}
+    for s in sections:
+        files = [s / "ingest/photos.csv", s / "aligned/shifts.json", s / "models/gps_residual.json",
+                 *sorted((s / "scene/colmap/run/sparse").glob("*/txt/images.txt"))]
+        stamps[str(s)] = [[str(f.relative_to(s)), f.stat().st_size, int(f.stat().st_mtime)] for f in files if f.exists()]
+    return dict(settings, edges=hashlib.sha256(Path(edges).read_bytes()).hexdigest(), sections=stamps)
 
 
 def camera_heights(text):
@@ -159,18 +177,24 @@ def main():
     missing = [str(s) for s in sections if not (s / "ingest" / "photos.csv").exists()]
     if missing:
         sys.exit(f"no ingest/photos.csv in {missing}")
+    source = made_from(sections, o.edges, camera_height=o.camera_height, crs=o.crs, timezone=o.timezone)
+    if o.out.exists() and json.loads(o.out.read_text()).get("made_from") == source:
+        print(f"{o.out}: kept, made from the same settings and files")
+        return
     photos, crs = load_photos(sections, o.crs, o.cache or o.out.parent / "poses")
     edges, height = load_edges(o.edges, crs), camera_heights(o.camera_height)
     chosen = choose(photos, edges, ZoneInfo(o.timezone))
+    if not chosen:
+        sys.exit(f"none of {len(photos)} photos with a pose belongs to one of {len(edges)} streets: check --sections, --edges and --crs")
     away = sum("axis" not in p for p in chosen)
     paths = add_paths(chosen)
     for p in chosen:
         p["height"] = height(p["name"])
-        p["masks"] = f"masks/{p['name']}_{p['time']:.0f}_"
+        p["masks"] = f"masks/{p['name']}_{p['time']:.0f}_{view_key(p)}_"
         for k in ("size", "edge", "off"):
             del p[k]
     tmp = o.out.with_suffix(".tmp")
-    tmp.write_text(json.dumps(dict(crs=crs, timezone=o.timezone, edges=edges + paths, photos=chosen)))
+    tmp.write_text(json.dumps(dict(made_from=source, crs=crs, timezone=o.timezone, edges=edges + paths, photos=chosen)))
     os.replace(tmp, o.out)
     seen = [e for e in edges if "window" in e]
     print(f"{len(chosen)} of {len(photos)} photos, {away} of them away from a street; {len(seen)} of {len(edges)} edges have a "

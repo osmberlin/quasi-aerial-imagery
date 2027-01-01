@@ -13,12 +13,17 @@ CAMERA_HEIGHTS=1.9 pipelines/cars/run_cars.sh sections.txt streets.geojson town.
 ```
 
 `sections.txt` lists the section folders, `streets.geojson` holds street centre lines cut at junctions (`id`, `name`), `town.tif`
-is the finished image. `run_cars.sh --help` lists the settings. Every step is resumable.
+is the finished image, in the CRS of the photos. `run_cars.sh --help` lists the settings. A stopped run goes on with the same
+command; another camera height, CRS, time zone, street file, pose or image makes again what depends on it. The GeoJSON is
+written every time (seconds), the PMTiles only when the layer or the image changed, and then from the start.
 
-| Script | In → out | Time for Lörrach (18,409 photos, R-315) |
+**State:** the steps give the layer of R-315 on its stored detections (R-317, R-318). The detection and `run_cars.sh` as a
+whole have not run on real photos in this form yet. The times below come from the exploratory scripts of R-315.
+
+| Script | In → out | Time for Lörrach (18,409 photos, old scripts, R-315) |
 |---|---|---|
 | [`run_cars.sh`](run_cars.sh) | all steps below, heavy ones under the watchdog, then the PMTiles with [`survey_tiles.py --cars`](../5-export/README.md) | |
-| [`select_photos.py`](select_photos.py) | sections + streets → `photos.json`: the photos of one visit per street | minutes |
+| [`select_photos.py`](select_photos.py) | sections + streets → `photos.json`: the photos of one visit per street | not measured |
 | [`detect_vehicles.py`](detect_vehicles.py) | photos → `masks/`: every vehicle as a mask in two side views; own environment | 79 min, 0.28 s per photo, 1.8 GB |
 | [`find_cars.py`](find_cars.py) | photos + masks + image → `run/cars.json` and `run/gaps.json` | 50 min with 3 processes |
 | [`export_geojson.py`](export_geojson.py) | → `cars.geojson` in WGS84, one polygon per car and the time of the visit per street | seconds |
@@ -50,11 +55,14 @@ The modules behind them: [`views.py`](views.py) (side views), [`streets.py`](str
 | `driving: true` | one photo, along the street near its middle, and the image shows open ground | white outline |
 | `visit` (point per street) | when the photos of this street were taken | label from zoom 18 |
 
-`photo_names` names the photos that show the car. The [viewer](../../viewer/README.md) reads the same GeoJSON.
+`photo_names` names the photos that show the car. The [viewer](../../viewer/README.md) reads the same GeoJSON and shows the
+polygons, not the points.
 
 ## Limits
 
 Checked by eye on random samples in Lörrach (R-314, R-315); positions were never measured against anything outside the photos.
+As a count, the method was within ±1 on 90 % of 21 street sides with 3 or more cars; a simple raster on the ground reached
+86 % there, with a smaller summed error. The gain is in long and perpendicular rows ([learnings](../../docs/learnings.md#parked-cars)).
 
 - Of about 44 certain footprints 2 were wrong, of about 10 uncertain ones about half (wrong, double or empty).
 - 3.8 % of the vehicles near the camera have no footprint: driving cars, vans and campers larger than the car body,

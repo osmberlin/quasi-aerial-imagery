@@ -1,5 +1,5 @@
 import type { ResultLayer, Scene } from '../data/manifest'
-import { CAR_COLOR, CAR_UNCERTAIN_COLOR } from '../map/CarLayer'
+import { CAR_COLOR, CAR_DRIVING_COLOR, CAR_UNCERTAIN_COLOR } from '../map/CarLayer'
 import { useSelectionActions } from '../state/selection-store'
 import {
   useCompareOpacity,
@@ -103,6 +103,7 @@ export function LayerControls({ scene, activeLayer, compareLayer }: LayerControl
           <ul className="flex gap-4 pl-6">
             <CarLegendItem color={CAR_COLOR} label="erkannt" />
             <CarLegendItem color={CAR_UNCERTAIN_COLOR} label="unsicher" />
+            <CarLegendItem color={CAR_DRIVING_COLOR} label="fuhr vielleicht" outlineOnly />
           </ul>
         </div>
       )}
@@ -127,12 +128,14 @@ export function LayerControls({ scene, activeLayer, compareLayer }: LayerControl
   )
 }
 
-function CarLegendItem({ color, label }: { color: string; label: string }) {
+type CarLegendItemProps = { color: string; label: string; outlineOnly?: boolean }
+
+function CarLegendItem({ color, label, outlineOnly = false }: CarLegendItemProps) {
   return (
     <li className="flex items-center gap-1.5">
       <span
         className="h-3 w-5 border-2"
-        style={{ borderColor: color, backgroundColor: `${color}59` }}
+        style={{ borderColor: color, backgroundColor: outlineOnly ? '#6b7280' : `${color}59` }}
       />
       {label}
     </li>

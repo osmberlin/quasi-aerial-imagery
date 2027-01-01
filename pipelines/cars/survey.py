@@ -33,12 +33,15 @@ class Survey:
     def __init__(self, photos_json):
         self.folder = Path(photos_json).resolve().parent
         data = json.loads(Path(photos_json).read_text())
-        self.photos = data["photos"]
+        self.photos, self.crs = data["photos"], data["crs"]
         self.streets = Streets(data["edges"])
         self.edge_by_id = {e["id"]: e for e in data["edges"]}
         self.centres = np.array([p["centre"][:2] for p in self.photos])
         self.times = np.array([p["time"] for p in self.photos])
         self._any = {}
+
+    def mask_files(self):
+        return [self.folder / f"{p['masks']}{side}.npz" for p in self.photos for side in SIDES]
 
     def masks(self, n, side):
         """(masks (k, rows, columns) of 0 and 1, scores) of one side view."""

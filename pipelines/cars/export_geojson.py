@@ -72,7 +72,9 @@ if __name__ == "__main__":
     if len(sys.argv) != 4:
         sys.exit(__doc__)
     layer = to_geojson(json.loads(Path(sys.argv[1]).read_text()), json.loads(Path(sys.argv[2]).read_text()))
-    Path(sys.argv[3]).write_text(json.dumps(layer, ensure_ascii=False))
+    out, text = Path(sys.argv[3]), json.dumps(layer, ensure_ascii=False)
+    if not out.exists() or out.read_text() != text:         # an unchanged layer keeps its date: the PMTiles stay valid
+        out.write_text(text)
     print(f"{sum('certain' in f['properties'] for f in layer['features'])} cars, "
           f"{sum('driving' in f['properties'] for f in layer['features'])} may have been driving, "
           f"{sum('visit' in f['properties'] for f in layer['features'])} streets")

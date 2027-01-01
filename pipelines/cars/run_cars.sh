@@ -5,7 +5,8 @@
 # sections.txt and streets.geojson: see select_photos.py. The image is the finished one of the whole survey (5-export/survey_tiles.py),
 # with number plates removed when the layer will be published.
 # Writes <out dir>/: photos.json, masks/, run/ (stages of find_cars.py), cars.geojson, <image name>-cars.pmtiles, cars.log.
-# Resumable: photos with masks, finished stages and files that are newer than their input are kept.
+# Resumable: what was made from the same settings and files is kept (photo list, masks, stages, PMTiles). Another camera height,
+# CRS, time zone, street file, pose or image makes again what depends on it.
 # Environment: CAMERA_HEIGHTS (required: metres, or per camera "8979=1.805,6340=1.95"), ORTHO_CRS (default: UTM zone), TIMEZONE (Europe/Berlin),
 # CARS_PYTHON (default pipelines/cars/.venv), PYTHON (pipelines/.venv), CAR_WEIGHTS (default third-party/rf-detr/rf-detr-seg-large.pt),
 # DEVICE (mps; cuda or cpu elsewhere), JOBS (3), NICE (10), TILES (1; 0: no PMTiles), watchdog limits as in common/guarded_run.sh
@@ -32,13 +33,14 @@ step() {
   (( rc == 0 )) || { say "$name failed (rc $rc; 99: watchdog), see $OUT/run-$name"; exit $rc; }
 }
 
-[ $OUT/photos.json -nt $SECTIONS ] && [ $OUT/photos.json -nt $EDGES ] || \
-  step select $PY $HERE/select_photos.py --sections $SECTIONS --edges $EDGES --camera-height $CAMERA_HEIGHTS \
-    --timezone ${TIMEZONE:-Europe/Berlin} ${ORTHO_CRS:+--crs=$ORTHO_CRS} --out $OUT/photos.json
+step select $PY $HERE/select_photos.py --sections $SECTIONS --edges $EDGES --camera-height $CAMERA_HEIGHTS \
+  --timezone ${TIMEZONE:-Europe/Berlin} ${ORTHO_CRS:+--crs=$ORTHO_CRS} --out $OUT/photos.json
 step detect $CARS_PY $HERE/detect_vehicles.py $OUT/photos.json --weights $WEIGHTS --device ${DEVICE:-mps}
 step find $PY $HERE/find_cars.py $OUT/photos.json --image $IMAGE --out $OUT/run --jobs $JOBS
 $PY $HERE/export_geojson.py $OUT/photos.json $OUT/run/cars.json $OUT/cars.geojson | tee -a $OUT/cars.log
 TILESET=$OUT/${IMAGE:t:r}
-if [ ${TILES:-1} = 1 ]; then
-  step tiles $PY $PL/5-export/survey_tiles.py --mosaics $IMAGE --finished --cars $OUT/cars.geojson --out $TILESET --jobs $JOBS; fi
+TILED="$IMAGE $(stat -Lc '%s %Y' $IMAGE 2>/dev/null || stat -Lf '%z %m' $IMAGE)"
+if [ ${TILES:-1} = 1 ] && ! { [ $TILESET-cars.pmtiles -nt $OUT/cars.geojson ] && [ "$(cat $OUT/tiled-image.txt 2>/dev/null)" = "$TILED" ]; }; then
+  step tiles $PY $PL/5-export/survey_tiles.py --mosaics $IMAGE --finished --cars $OUT/cars.geojson --out $TILESET --jobs $JOBS
+  print -r -- $TILED > $OUT/tiled-image.txt; fi
 say "done: $OUT/cars.geojson"
