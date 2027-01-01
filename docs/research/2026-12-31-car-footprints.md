@@ -35,9 +35,9 @@ same 360° photos, so a good method should reach about ±1 per side.
 
 ## The two prototypes (R-311)
 
-1. **Ground raster** (`pipelines/4-ground/car_instances.py`): cells with a vehicle vote of at least 50 %, cut into car
+1. **Ground raster** (`car_instances.py`, removed with D-189, still in the git history): cells with a vehicle vote of at least 50 %, cut into car
    lengths.
-2. **Contact points** (`pipelines/4-ground/car_from_photos.py`): the lowest car pixel per image column, cut with the
+2. **Contact points** (`car_from_photos.py`, removed as well): the lowest car pixel per image column, cut with the
    ground plane, clustered over the photos.
 
 | Set | Layer | Within ±1, sides with 3+ cars | WAPE | False cars per empty side |
@@ -179,7 +179,8 @@ First area: 280 x 300 m in Lörrach, 401 photos of one Sunday morning, 239 cars.
 - **Another level.** The ground is taken at the height of the street. A car on a raised forecourt or in a garage is
   placed too near or too far.
 
-Open: the scripts are still exploratory and not a pipeline step; vans and campers need a larger body.
+The scripts are now the optional step [`pipelines/cars`](../../pipelines/cars/README.md) (D-189, R-317). Open: vans and campers
+need a larger body.
 
 ## Plan with stop rules
 
@@ -188,7 +189,7 @@ Open: the scripts are still exploratory and not a pipeline step; vans and camper
 | 1. Instances only (**passed**, R-312) | about 40 training sides, one visit each, about 400 photos; do the masks separate the cars? | fewer than 95 % of the cars within 10 m found, or more than 5 % merged or split: try the second model, then the fallback |
 | 2. Follow and count (**passed**, R-313: 77 % of 35 sides, 90 % of the 21 new ones) | the training sides, against the count | under 70 % of the sides with 3+ cars within ±1 |
 | 3. Check (optional since D-185) | unseen test edges, once, settings frozen | under 80 % |
-| 4. Pipeline | `labels` also writes instances, a new step `cars` after `align` writes one layer per visit | the time of `labels` more than doubles |
+| 4. Pipeline (**done**, D-189) | an optional step of its own, `pipelines/cars`, one visit per street | – |
 
 In parallel, about 30 sides should be counted a second time by another person without seeing the first number, to know
 what ±1 means.

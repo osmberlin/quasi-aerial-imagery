@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Fetch the third-party software, weights and pictograms the pipeline needs into this folder.
-# Usage: third-party/fetch.sh [max2sphere|weights|icons ...]   (default: all)
+# Usage: third-party/fetch.sh [max2sphere|weights|icons|vehicles ...]   (default: all but vehicles, which only the optional pipelines/cars needs)
 # FETCH_DIR overrides the target folder. Files that exist are kept. See README.md for sources and licences.
 case "${1:-}" in -h|--help) sed -n '2,4p' $0 | sed 's/^# //'; exit 0;; esac
 set -euo pipefail
@@ -62,7 +62,13 @@ icons() {
   icons_from osm-traffic-sign-tool fdacd310dcea7101def6b323006f970494c9e4a2 packages/internal_svgs/src/data-svgs/DE/svgs
 }
 
+# weights of the optional car layer (pipelines/cars), 145 MB, Apache 2.0
+vehicles() {
+  get https://storage.googleapis.com/rfdetr/rf-detr-seg-l-ft.pth $DIR/rf-detr/rf-detr-seg-large.pt \
+    ca7b7c630ba22496067cc4f034c4e70c8e47fd7adcea04c3a49aa8c1755cbe6b
+}
+
 [ $# -gt 0 ] || set -- max2sphere weights icons
 for part in "$@"; do
-  case $part in max2sphere|weights|icons) $part;; *) echo "unknown part: $part" >&2; exit 2;; esac
+  case $part in max2sphere|weights|icons|vehicles) $part;; *) echo "unknown part: $part" >&2; exit 2;; esac
 done

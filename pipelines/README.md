@@ -10,6 +10,7 @@ One folder per step. Each folder's README says what goes in, what comes out and 
 | 4 | [4-ground/](4-ground/) | model + frames + masks → ground image (GeoTIFF), frames aligned and blended |
 | 5 | [5-export/](5-export/) | ground image → OpenAerialMap COG + preview; mosaic of several models, fitted to an orthophoto; viewer data |
 | – | [signs/](signs/) | frames + COLMAP models → GeoJSON point layer of German traffic signs, with a pictogram overview |
+| – | [cars/](cars/) | optional, off: frames + COLMAP models + street lines → one footprint per parked car, as a help for counting |
 | – | [evaluate/](evaluate/) | comparisons with references outside the pipeline (Berlin kerb survey, IGN orthophoto, any XYZ orthophoto) |
 | – | [common/](common/) | `guarded_run.sh` (watchdog), `crs.py` (scene CRS), `moves.py` (applies the placement of `shifts.json`), `dead_lens.py` (photos in which one lens gave no picture) |
 | – | [chain/](chain/) | many street sections unattended: supervisor, one step of one section, archive |
@@ -39,7 +40,8 @@ uv pip install --python pipelines/.venv/bin/python -r pipelines/requirements.txt
 ```
 
 The helmet-mask and segmentation environments are described in [2-masks/](2-masks/README.md#environments), the ones for
-large surveys and signs in [3-poses/global/](3-poses/global/README.md) and [signs/](signs/README.md).
+large surveys, signs and the optional car layer in [3-poses/global/](3-poses/global/README.md), [signs/](signs/README.md)
+and [cars/](cars/README.md).
 Each script finds its environment at a fixed place (`pipelines/.venv`, `2-masks/*/.venv`); `PYTHON`,
 `SEGMENT_PYTHON` and `HELMET_MASK_DIR` override that.
 
@@ -69,7 +71,7 @@ container and counts a kill by the kernel as a crossed limit (R-285).
 ## Tests
 
 ```bash
-for d in 1-ingest 2-masks/anonymise 2-masks/segment 3-poses 4-ground 5-export chain common signs; do
+for d in 1-ingest 2-masks/anonymise 2-masks/segment 3-poses 4-ground 5-export chain common signs cars; do
   pipelines/.venv/bin/python -m pytest -q pipelines/$d/tests; done
 pipelines/3-poses/global/.venv/bin/python -m pytest -q pipelines/3-poses/global/tests
 cd pipelines/2-masks/helmet-mask && .venv/bin/python -m pytest -q tests

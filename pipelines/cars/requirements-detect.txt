@@ -1,0 +1,8 @@
+# Environment of detect_vehicles.py only; everything else here runs in pipelines/.venv. Versions of the run R-315.
+# uv venv --python 3.12 pipelines/cars/.venv && uv pip install --python pipelines/cars/.venv/bin/python -r pipelines/cars/requirements-detect.txt
+numpy==2.6.0
+opencv-python-headless==5.1.0.95
+pillow==13.0.0
+rfdetr==1.14.3
+torch==2.16.0
+torchvision==0.29.2

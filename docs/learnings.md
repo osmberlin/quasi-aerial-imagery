@@ -120,7 +120,8 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   2.6 to 3.3 s per frame on Apple Silicon and under 1.4 GB (R-123, R-197, R-199). The default is now five views at half
   precision (D-155), about 1.2 s per frame; in a full render 0.7 % of the pixels changed visibly (R-266).
 - Vehicles and persons are excluded from the ground image by label, per frame. Car fragments vanish, and the footprints
-  stay as holes (R-130, D-099). A separate layer keeps the parked cars (`pipelines/4-ground/car_layer.py`, R-131).
+  stay as holes (R-130, D-099). A separate layer keeps the parked cars (`pipelines/4-ground/car_layer.py`, R-131); for
+  counting them see [Parked cars](#parked-cars).
 
 ## Ground rendering
 
@@ -221,3 +222,18 @@ Every statement cites its evidence as plain IDs. `R-xxx` rows are runs, in [log/
   (estimated, R-295). The rays themselves repeat to 0.05 m.
 - One layer for the whole survey (`pipelines/signs/locate_v2.py`) leaves fewer duplicates than merged layers per section: 1
   instead of 31 suspicious pairs closer than 1.5 m (R-263).
+
+## Parked cars
+
+An optional step, [`pipelines/cars`](../pipelines/cars/README.md), draws one footprint per parked car. It helps a person who
+counts and does not replace them (D-185).
+
+- Separate the cars in the photo, not on the ground. Side views of 170° and RF-DETR-Seg Large (Apache 2.0) came within ±1 of
+  the human count on 90 % of 21 street sides with 3 or more cars (R-313); methods that first merge all photos on the ground
+  reached 32 and 52 % (R-311).
+- Show one visit per street. Cars of several days lie on top of each other (D-187).
+- Two detections in one photo are two cars, however close their fits are (R-314).
+- Check for completeness, not only for correctness: a sample of the cars that were found said nothing about a car park whose
+  photos had been left out (R-315 corrects R-314).
+- Weak points: driving cars, vans and campers, cars above or below the street (R-315). Footprint positions have not been
+  measured against anything outside the photos.

@@ -67,6 +67,8 @@ ground product 1 h, or 36 min with `JOBS=3` (R-222, R-228). A section of 150 fra
   Switch layers, fade over a background map, measure distances with two clicks ([viewer/README.md](../viewer/README.md)).
 - **Check the widths** you measured on site against the image. In Obernai the image gave 3.82 m where
   the phone measure app gave 3.95 m and 3.98 m (3–4 % short).
+- **Parked cars (optional):** [pipelines/cars](../pipelines/cars/README.md) draws one footprint per parked car above the
+  finished image, as a help for counting. Read its limits first.
 - **OpenAerialMap:** `pipelines/5-export/export_oam.sh $CAP/scene/ground/ground_twoband.tif <exports>/<name>`,
   look through the image at full zoom for people and number plates, then upload the `.cog.tif`
   ([5-export/README.md](../pipelines/5-export/README.md#openaerialmap)). Once on OpenAerialMap, editors can

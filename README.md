@@ -64,6 +64,7 @@ and what to do when it goes wrong. Setup and the step folders: [pipelines/README
 | [pipelines/](pipelines/) | the steps as folders `1-ingest` … `5-export`, plus `evaluate` and `common`; `run_scene.sh` and `scene_ground.sh` chain them |
 | [pipelines/chain/](pipelines/chain/) | many street sections unattended, up to an aligned mosaic; needs a reference orthophoto |
 | [pipelines/signs/](pipelines/signs/) | a point layer of German traffic signs from the same photos |
+| [pipelines/cars/](pipelines/cars/) | optional: one footprint per parked car above the image. A help for people who count cars, not a count: driving cars, vans and hidden cars are the weak points |
 | [third-party/](third-party/) | script that fetches foreign software and model weights |
 | [viewer/](viewer/) | local MapLibre app to look at results, fade them over a background map and measure |
 | [tools/upload_pmtiles.ts](tools/upload_pmtiles.ts) | uploads raster PMTiles to a plain (old-style) FTP web space, so an editor such as Finch can show them as background imagery via a URL template; settings in `.env` |
