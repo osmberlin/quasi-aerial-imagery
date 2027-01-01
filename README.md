@@ -84,3 +84,5 @@ something identifiable, please open an issue and it will be taken down.
 ## Licence
 
 Code: [MIT](LICENSE), except [josm-plugin/](josm-plugin/): [GPL v2 or later](josm-plugin/LICENSE). Documentation and result images: [CC BY 4.0](LICENSE-DATA.md).
+
+The licences of the models are separate. Some exclude commercial use, among them the one that labels every photo: [overview](docs/research/2027-01-01-commercial-use-of-models.md).

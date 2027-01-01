@@ -18,6 +18,9 @@ Files that exist are kept. Every weight is checked against its SHA-256.
 | `sign-icons/strassenraumkarte/` | sign pictograms | [osmberlin/strassenraumkarte](https://github.com/osmberlin/strassenraumkarte) | see the repository | `signs`, overview map |
 | `sign-icons/osm-traffic-sign-tool/` | sign pictograms | [osmberlin/osm-traffic-sign-tool](https://github.com/osmberlin/osm-traffic-sign-tool) | AGPL-3.0 | `signs`, overview map |
 
+Some models that the pipeline downloads by itself are not free for commercial use, above all the Mapillary Vistas labels
+(CC BY-NC 4.0): see [the overview](../docs/research/2027-01-01-commercial-use-of-models.md).
+
 Do not run `git clean -x` in this repository: it deletes this content, `.env` and `docs/internal/`.
 
 **Two files cannot be fetched**, because they are not published: the detector `yolo11m_panoramax.pt` and
