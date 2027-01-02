@@ -1,7 +1,7 @@
 # Parked cars (optional)
 
 ERP photos + COLMAP poses + street lines → a layer with one footprint per parked car, above the finished ground image. It is
-a **help for a person who counts** parked cars, not a count (D-185). The step is off: nothing else calls it, and without it the
+a **help for a person who counts** parked cars, not a count (D-185). Example and short legend: [main README](../../README.md#parked-cars). The step is off: nothing else calls it, and without it the
 chain and the ground image are the same.
 
 ```bash

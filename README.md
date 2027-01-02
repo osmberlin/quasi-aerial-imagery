@@ -5,7 +5,7 @@ top-down image of the ground that looks and works like an aerial image: georefer
 pixel, good enough to measure path widths, and with no problem under trees or roofs, because the camera
 is below them.
 
-It is a prototype that works on a laptop, not a finished tool. Background, results and the story behind
+It is an exploration and a proof of concept that works on a laptop, not a finished tool. Background, results and the story behind
 it: **[blog post on osm-verkehrswende.org](https://www.osm-verkehrswende.org/quasi-aerial-imagery/posts/2026-10-25-quasi-aerial-imagery-from-360-photos/)**.
 
 ## Results
@@ -29,6 +29,24 @@ Earlier tests in Berlin with photo series worked only so-so; video is the better
 How good it is: in Obernai a path measured 3.82 m in the image and 3.95 m and 3.98 m on site (phone
 measure app), 3–4 % short (R-191, R-214). Relative measurements are good; the absolute position is GPS
 level, a metre or a few, not survey grade. Details: [docs/learnings.md#accuracy](docs/learnings.md#accuracy).
+
+## Parked cars
+
+An optional layer marks parked cars near the street, each with a footprint on top of the image. It is found in the 360° photos,
+where neighbouring cars can be told apart better than on the ground. It is a help for people who count parked cars, not a count.
+
+Lörrach with the car layer: [MAID Parking](https://osm-editor-kit.github.io/maid/maid-parking/?map=20.19/47.626594/7.678790&bg=custom:https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-cars.pmtiles&lens=none&overlays=none),
+[PMTiles](https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-cars.pmtiles) ([view](https://pmtiles.io/#url=https://tiles.osm-berlin.org/quasi-aerial-imagery/loerrach_5cm-cars.pmtiles&map=19.09/47.6265493/7.6788426)).
+
+| Colour | Meaning |
+|---|---|
+| blue | parked car, seen in at least two photos and with a good fit |
+| orange | uncertain: seen in one photo only, or a poor fit; check it in a photo |
+| white outline, not filled | may have been driving |
+
+The label on a street (from zoom 18) says when its photos were taken; each street shows the cars of one visit.
+Vans, partly hidden cars and driving cars are the weak points. How it works, how to run it and how good it is:
+[pipelines/cars/README.md](pipelines/cars/README.md).
 
 ## How it works
 
@@ -64,7 +82,7 @@ and what to do when it goes wrong. Setup and the step folders: [pipelines/README
 | [pipelines/](pipelines/) | the steps as folders `1-ingest` … `5-export`, plus `evaluate` and `common`; `run_scene.sh` and `scene_ground.sh` chain them |
 | [pipelines/chain/](pipelines/chain/) | many street sections unattended, up to an aligned mosaic; needs a reference orthophoto |
 | [pipelines/signs/](pipelines/signs/) | a point layer of German traffic signs from the same photos |
-| [pipelines/cars/](pipelines/cars/) | optional: one footprint per parked car above the image. A help for people who count cars, not a count: driving cars, vans and hidden cars are the weak points |
+| [pipelines/cars/](pipelines/cars/) | optional: one footprint per parked car above the image, see [Parked cars](#parked-cars) |
 | [third-party/](third-party/) | script that fetches foreign software and model weights |
 | [viewer/](viewer/) | local MapLibre app to look at results, fade them over a background map and measure |
 | [tools/upload_pmtiles.ts](tools/upload_pmtiles.ts) | uploads raster PMTiles to a plain (old-style) FTP web space, so an editor such as Finch can show them as background imagery via a URL template; settings in `.env` |
@@ -85,4 +103,6 @@ something identifiable, please open an issue and it will be taken down.
 
 Code: [MIT](LICENSE), except [josm-plugin/](josm-plugin/): [GPL v2 or later](josm-plugin/LICENSE). Documentation and result images: [CC BY 4.0](LICENSE-DATA.md).
 
-The licences of the models are separate. Some exclude commercial use, among them the one that labels every photo: [overview](docs/research/2027-01-01-commercial-use-of-models.md).
+The models and libraries the pipeline uses have their own licences, and some of them exclude or restrict commercial use. For this
+proof of concept that is fine. Before professional or commercial use, the licences have to be reviewed properly and some
+models probably replaced; a [first overview](docs/research/2027-01-01-commercial-use-of-models.md) exists.
